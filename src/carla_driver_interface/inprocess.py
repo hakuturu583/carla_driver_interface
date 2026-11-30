@@ -539,8 +539,9 @@ class InProcessChannel(grpc.Channel):
             raise ValueError("Cannot invoke RPC on closed channel!")
         invocation = _metadata(metadata)
         started = time.time()
-        # grpc's Python client reads timeout=0 as no deadline at all.
-        deadline = started + timeout if timeout else None
+        # As grpc's Python client: any timeout, 0 included, is a deadline that
+        # many seconds from now (grpc._channel._deadline); only None is none.
+        deadline = None if timeout is None else started + timeout
         if timeout is not None and timeout < 0:
             raise InProcessRpcError(
                 grpc.StatusCode.DEADLINE_EXCEEDED, "Deadline Exceeded"

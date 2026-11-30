@@ -282,7 +282,6 @@ def _edges(channel: grpc.Channel) -> None:
         lambda: stub.drive(DriveRequest(session_uuid="slow"), timeout=0.05),
         lambda: stub.get_version(Empty(), timeout=-1),
         lambda: stub.get_version(Empty(), metadata=(("Upper", "1"),)),
-        lambda: stub.get_version(Empty(), timeout=0),
         lambda: stub.drive(DriveRequest(session_uuid="slow-abort"), timeout=0.05),
     ):
         _try(call)
@@ -339,15 +338,44 @@ def test_servicer_context_semantics_are_grpcs() -> None:
         "Deadline Exceeded",
     )
     assert results[10][:3] == ("error", grpc.StatusCode.INTERNAL, "Invalid metadata")
-    # timeout=0 is no deadline to grpc: the call is served like the first one.
-    assert results[11][:3] == results[0][:3]
     # A deadline that passes before the servicer's late abort reads as the
     # deadline, not the late status.
-    assert results[12][:3] == (
+    assert results[11][:3] == (
         "error",
         grpc.StatusCode.DEADLINE_EXCEEDED,
         "Deadline Exceeded",
     )
+
+
+class _Counts(EgodriverServiceServicer):
+    """Counts the calls it serves."""
+
+    def __init__(self) -> None:
+        self.served = 0
+
+    def get_version(self, request, context):  # type: ignore[no-untyped-def]
+        self.served += 1
+        return VersionId()
+
+
+def test_a_zero_timeout_is_a_deadline_already_due() -> None:
+    """grpc's client makes timeout=0 a deadline of now (``_deadline``), not no
+    deadline. Over a socket the call then races it -- served, or cut short --
+    so it is not in the script every transport must agree on; in-process the
+    servicer runs to the end on the calling thread and the deadline has passed
+    when it returns."""
+    servicer = _Counts()
+    with Transport("in_process").serve_servicers(
+        lambda server: add_EgodriverServiceServicer_to_server(servicer, server)
+    ) as channel:
+        stub = EgodriverServiceStub(channel)
+        with pytest.raises(grpc.RpcError) as raised:
+            stub.get_version(Empty(), timeout=0)
+        assert raised.value.code() == grpc.StatusCode.DEADLINE_EXCEEDED
+        assert raised.value.details() == "Deadline Exceeded"
+        assert servicer.served == 1
+        # No timeout is no deadline.
+        assert stub.get_version(Empty(), timeout=None) == VersionId()
 
 
 def test_metadata_grpc_refuses_before_sending_is_refused_alike(

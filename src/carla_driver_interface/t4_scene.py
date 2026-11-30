@@ -9,14 +9,16 @@ The runtime sends the rollout so far as a scene with every drive
 (``CarlaRendererData.t4_scene``, ``driver.t4_scene``), and the map it
 references once, as the map set's ``t4`` format; this class decodes both, hands
 the scene to the T4 driver under the session's id, and returns its plan as a
-:class:`DriveResult` like any other policy's.
+:class:`DriveResult` like any other policy's.  The scene and the map are
+tier4/T4Scene's exchange contract (``t4_scene.proto``, package
+``t4scene.protobuf``), decoded with that repository's ``t4scene`` package.
 
 Nothing else changes: the session still records every observation, so a
 subclass can read ``ctx.session`` beside the scene, and a policy that does not
 read scenes keeps subclassing :class:`BaseDriver` itself.
 
-Needs the devkit (``t4-e2e-devkit``), imported when the first scene is decoded:
-this package does not depend on it.
+Needs ``t4scene`` (tier4/T4Scene, with its ``maps`` extra for a map),
+imported when the first scene is decoded: this package does not depend on it.
 """
 
 from __future__ import annotations
@@ -38,17 +40,21 @@ __all__ = ["T4_MAP_FORMAT", "T4SceneDriver"]
 
 
 def scene_proto() -> Any:
-    """The devkit's T4Scene protobuf codec.
+    """T4Scene's protobuf codec, ``t4scene.protobuf`` (tier4/T4Scene).
 
-    ``t4_scene_proto`` since tier4/e2e-devkit#91, which moved it out of
-    ``t4_e2e_devkit.serialization.protobuf``; the old home is still read so an
-    older devkit keeps working.
+    Only that one: the devkit's earlier codecs (``t4_scene_proto``,
+    ``t4_e2e_devkit.serialization.protobuf``) are another contract, package
+    ``t4.devkit.experimental.v1`` with other field numbers, and would misread
+    the scenes the runtime sends.
     """
     try:
-        import t4_scene_proto
-    except ImportError:
-        from t4_e2e_devkit.serialization import protobuf as t4_scene_proto
-    return t4_scene_proto
+        from t4scene import protobuf
+    except ImportError as error:
+        raise ImportError(
+            "T4SceneDriver decodes scenes with the t4scene package (tier4/T4Scene): "
+            "pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@v0.0.0'"
+        ) from error
+    return protobuf
 
 
 logger = logging.getLogger(__name__)
@@ -60,8 +66,8 @@ _COMMANDS = frozenset(
     (TurnIndicator.DISABLE, TurnIndicator.ENABLE_LEFT, TurnIndicator.ENABLE_RIGHT)
 )
 
-#: The map set format holding the scene's map resource: a serialized
-#: ``t4_e2e_devkit`` ``MapResource`` (Lanelet2 OSM in Autoware's ``map`` frame).
+#: The map set format holding the scene's map resource: a serialized T4Scene
+#: ``MapResource`` (Lanelet2 OSM in Autoware's ``map`` frame).
 T4_MAP_FORMAT = "t4"
 
 

@@ -1,6 +1,8 @@
-"""T4SceneDriver: a devkit T4 driver behind the egodriver contract.
+"""T4SceneDriver: a T4 driver behind the egodriver contract.
 
-Needs tier4/e2e-devkit, which this package does not depend on; skipped without it.
+Decodes scenes with tier4/T4Scene's ``t4scene`` package, which this package does
+not depend on; skipped without it.  The model's outputs are stand-ins with the
+attributes a devkit driver's carry, so the devkit itself is not needed.
 """
 
 from __future__ import annotations
@@ -12,14 +14,10 @@ from typing import Any, Optional
 import numpy as np
 import pytest
 
-pytest.importorskip("t4_e2e_devkit.common.scene")
+pytest.importorskip("t4scene.protobuf")
 
-from t4_e2e_devkit.common.ego import EgoSequence  # noqa: E402
-from t4_e2e_devkit.common.scene import SceneMetadata, T4Scene  # noqa: E402
-from t4_e2e_devkit.common.trajectory import Trajectory as T4Trajectory  # noqa: E402
-from t4_e2e_devkit.vendor.nuplan.trajectory.trajectory_sampling import (  # noqa: E402
-    TrajectorySampling,
-)
+from t4scene import SceneMetadata, T4Scene  # noqa: E402
+from t4scene.data.ego import EgoSequence  # noqa: E402
 
 from carla_driver_interface.driver import (  # noqa: E402
     BaseDriver,
@@ -34,34 +32,21 @@ from carla_driver_interface.t4_scene import (  # noqa: E402
     scene_proto,
 )
 
-try:
-    # A devkit Driver's output (tier4/e2e-devkit#141): the plan in its planner_output.
-    from t4_e2e_devkit.agents.base.outputs import (  # noqa: E402
-        DriverOutput,
-        PlannerOutput,
-    )
 
-    PLANNER_OUTPUT = True
-except ImportError:  # an earlier devkit's T4Driver: the plan and its extras
-    from t4_e2e_devkit.driver import DriverOutput  # type: ignore[no-redef]
-
-    PLANNER_OUTPUT = False
-
-
-def _plan() -> T4Trajectory:
+def _plan() -> Any:
+    """A devkit ``Trajectory``'s shape: x/y/heading poses and their sampling."""
     poses = np.array([[1.0, 0.0, 0.0], [2.0, 0.5, 0.25]], dtype=np.float32)
-    sampling = TrajectorySampling(num_poses=2, interval_length=0.5)
-    return T4Trajectory(poses=poses, trajectory_sampling=sampling)
+    sampling = SimpleNamespace(num_poses=2, interval_length=0.5)
+    return SimpleNamespace(poses=poses, trajectory_sampling=sampling)
 
 
 def _output(extras: dict) -> Any:
-    """The output this devkit's driver returns, carrying *extras* as it can."""
-    if not PLANNER_OUTPUT:
-        return DriverOutput(trajectory=_plan(), extras=extras)
+    """A devkit ``Driver``'s output (tier4/e2e-devkit#141), carrying *extras*:
+    the plan, its turn indicator and the rest in its ``planner_output``."""
     extra = {k: v for k, v in extras.items() if k != "turn_indicator"}
-    return DriverOutput(
-        planner_output=PlannerOutput(
-            _plan(), turn_indicator=extras.get("turn_indicator"), extra=extra
+    return SimpleNamespace(
+        planner_output=SimpleNamespace(
+            trajectory=_plan(), turn_indicator=extras.get("turn_indicator"), extra=extra
         )
     )
 
@@ -91,14 +76,10 @@ def _scene_bytes(rows: int = 3) -> bytes:
     poses = np.zeros((rows, 3))
     poses[:, 0] = np.arange(rows)
     scene = T4Scene(
-        scene_metadata=SceneMetadata(scene_id="rollout"),
+        SceneMetadata("rollout"),
         timestamps_ns=np.arange(rows, dtype=np.int64) * 100_000_000,
         current_index=rows - 1,
-        ego=(
-            EgoSequence.from_planar(poses=poses)
-            if hasattr(EgoSequence, "from_planar")
-            else EgoSequence(poses=poses)
-        ),
+        ego=EgoSequence.from_planar(poses=poses),
     )
     return scene_proto().to_proto(scene).SerializeToString()
 
@@ -135,7 +116,7 @@ def test_it_is_a_base_driver_named_by_its_model() -> None:
 
 def test_a_t4driver_is_named_by_its_name_attribute() -> None:
     class _Named(_Model):
-        # t4_e2e_devkit.driver.T4Driver: a dataclass field, not a method.
+        # A devkit T4Driver: a dataclass field, not a method.
         name = "attribute"  # type: ignore[assignment]
 
     assert T4SceneDriver(_Named()).name == "attribute"

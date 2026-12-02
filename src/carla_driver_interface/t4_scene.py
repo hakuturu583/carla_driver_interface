@@ -52,7 +52,7 @@ def scene_proto() -> Any:
     except ImportError as error:
         raise ImportError(
             "T4SceneDriver decodes scenes with the t4scene package (tier4/T4Scene): "
-            "pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@v0.0.0'"
+            "pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@v0.1.0'"
         ) from error
     return protobuf
 

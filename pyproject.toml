@@ -44,6 +44,9 @@ dev = [
     # 3.14. Forking here tests the floor (4.25) on 3.10-3.12 and the current
     # runtime on 3.13+.
     "protobuf>=5; python_version >= '3.13'",
+    # T4SceneDriver's tests (tests/test_t4_scene.py) decode scenes with tier4/T4Scene's
+    # SDK, which needs protobuf >= 6.31: only where the floor above is not 4.x.
+    "t4scene[maps]; python_version >= '3.13'",
     "pytest>=8",
     "ruff>=0.7",
     "mypy>=1.11",
@@ -51,6 +54,10 @@ dev = [
     "pyyaml>=6",
     "types-pyyaml",
 ]
+
+[tool.uv.sources]
+# The release with a route's start pose and the ego position covariance (#25).
+t4scene = { git = "https://github.com/tier4/T4Scene.git", tag = "v0.1.0" }
 
 [tool.ruff]
 # Generated protobuf modules are verbatim protoc output (proto/README.md).

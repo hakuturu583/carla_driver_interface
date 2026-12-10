@@ -185,6 +185,20 @@ class VehicleCommandRequest(_message.Message):
     session_uuid: str
     def __init__(self, session_uuid: _Optional[str] = ...) -> None: ...
 
+class CarlaDriveResponse(_message.Message):
+    __slots__ = ("planning_output", "control_output", "turn_indicator", "terminate_session", "debug_info")
+    PLANNING_OUTPUT_FIELD_NUMBER: _ClassVar[int]
+    CONTROL_OUTPUT_FIELD_NUMBER: _ClassVar[int]
+    TURN_INDICATOR_FIELD_NUMBER: _ClassVar[int]
+    TERMINATE_SESSION_FIELD_NUMBER: _ClassVar[int]
+    DEBUG_INFO_FIELD_NUMBER: _ClassVar[int]
+    planning_output: bytes
+    control_output: bytes
+    turn_indicator: TurnIndicator
+    terminate_session: bool
+    debug_info: CarlaDriveDebugInfo
+    def __init__(self, planning_output: _Optional[bytes] = ..., control_output: _Optional[bytes] = ..., turn_indicator: _Optional[_Union[TurnIndicator, str]] = ..., terminate_session: bool = ..., debug_info: _Optional[_Union[CarlaDriveDebugInfo, _Mapping]] = ...) -> None: ...
+
 class CarlaDriveSessionInfo(_message.Message):
     __slots__ = ("base", "map_name", "scenario_name", "fixed_delta_us", "policy_timestep_us", "rear_axle_offset_m", "cameras")
     BASE_FIELD_NUMBER: _ClassVar[int]

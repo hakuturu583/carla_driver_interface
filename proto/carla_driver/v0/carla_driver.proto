@@ -3,18 +3,17 @@
 // CARLA-specific extensions to the alpasim egodriver contract.
 //
 // Nothing here changes the alpasim wire format.  The upstream service
-// `egodriver.EgodriverService` is used verbatim (see `alpasim_grpc`); the
-// messages below are only ever carried inside the two `bytes` extension points
-// upstream already provides:
+// `egodriver.EgodriverService` is used verbatim (see `alpasim_grpc`), with
+// CARLA payloads in its two `bytes` extension points:
 //
 //   * `egodriver.DriveRequest.renderer_data`
 //         -> serialized `carla_driver.v0.CarlaRendererData`
 //   * `egodriver.DriveResponse.DebugInfo.unstructured_debug_info`
 //         -> serialized `carla_driver.v0.CarlaDriveDebugInfo`
 //
-// `CarlaVehicleService` is the one addition beside them: a separate service, on
-// the policy's port, through which a CARLA runtime fetches what the policy
-// commands of the vehicle besides its trajectory (`VehicleCommand`).
+// `CarlaVehicleService` runs on the same port and sessions. It can return a
+// complete T4Scene decision in one call, or supply turn indicators alongside
+// the upstream drive response.
 //
 // A driver that ignores those bytes stays fully compatible; a driver that wants
 // CARLA ground truth can parse them.  Upstream messages are imported and
@@ -196,6 +195,18 @@ message VehicleCommandRequest {
   string session_uuid = 1;
 }
 
+// The complete decision for one CARLA drive. An empty output field means the
+// policy supplied no output of that type. The runtime interprets the payloads.
+message CarlaDriveResponse {
+  // Serialized t4scene.protobuf.PlanningOutput.
+  bytes planning_output = 1;
+  // Serialized t4scene.protobuf.ControlOutput.
+  bytes control_output = 2;
+  TurnIndicator turn_indicator = 3;
+  bool terminate_session = 4;
+  CarlaDriveDebugInfo debug_info = 5;
+}
+
 // Served beside `egodriver.EgodriverService`, on the same port. A runtime
 // that never calls it loses nothing but the command; a policy server that
 // does not serve it (carla-driver-interface < 2.1) answers UNIMPLEMENTED,
@@ -203,6 +214,8 @@ message VehicleCommandRequest {
 service CarlaVehicleService {
   // The command the policy decided with its latest drive in the session.
   rpc get_vehicle_command(VehicleCommandRequest) returns (VehicleCommand);
+  // Run the policy once on an existing egodriver session.
+  rpc drive_carla(egodriver.DriveRequest) returns (CarlaDriveResponse);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

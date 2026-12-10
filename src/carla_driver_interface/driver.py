@@ -144,9 +144,7 @@ class SessionState:
     #: Latest recorded ground truth in the rig frame, when the runtime sends one.
     ground_truth_in_rig: Optional[Trajectory] = None
     drive_count: int = 0
-    #: The turn indicators the policy commanded with its latest drive, and that
-    #: drive's ``time_now_us`` (``CarlaVehicleService.get_vehicle_command``);
-    #: ``NO_COMMAND`` and 0 before the first drive.
+    #: The turn indicator from the latest legacy drive and its ``time_now_us``.
     turn_indicator: "TurnIndicator" = field(
         default_factory=lambda: TurnIndicator.NO_COMMAND
     )
@@ -229,7 +227,7 @@ class DriveResult:
     servicer converts it into the ``local`` frame the response carries.
     """
 
-    trajectory_in_rig: Trajectory
+    trajectory_in_rig: Trajectory = field(default_factory=Trajectory.empty)
     #: End the rollout now (``DriveResponse.terminate_session``).
     terminate_session: bool = False
     #: Sent back in ``CarlaDriveDebugInfo.scalars``.
@@ -241,6 +239,10 @@ class DriveResult:
     #: (``CarlaVehicleService.get_vehicle_command``); an upstream alpasim runtime
     #: has no indicators to show.
     turn_indicator: TurnIndicator = TurnIndicator.NO_COMMAND
+    #: Serialized T4Scene ControlOutput for ``CarlaVehicleService.drive_carla``.
+    control_output: bytes = b""
+    #: Serialized T4Scene PlanningOutput for ``CarlaVehicleService.drive_carla``.
+    planning_output: bytes = b""
 
 
 class BaseDriver(ABC):

@@ -49,6 +49,7 @@ from .driver import (
     BaseDriver,
     CameraFrame,
     DriveContext,
+    DriveResult,
     LidarFrame,
     SensorFrame,
     SessionState,
@@ -60,6 +61,7 @@ from .protocol import (
     ALPASIM_API_VERSION,
     ALPASIM_REV,
     CarlaDriveDebugInfo,
+    CarlaDriveResponse,
     CarlaRendererData,
     CarlaVehicleServiceServicer,
     DriveRequest,
@@ -94,8 +96,8 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
     """Serves one :class:`BaseDriver` over the alpasim egodriver contract.
 
     It also serves ``carla_driver.v0.CarlaVehicleService`` on the same sessions:
-    what the policy commands of the vehicle besides its plan
-    (:meth:`get_vehicle_command`), which the egodriver contract cannot carry.
+    :meth:`drive_carla` returns a complete T4Scene decision in one response,
+    and :meth:`get_vehicle_command` supplies turn indicators for legacy clients.
     """
 
     def __init__(self, driver: BaseDriver, mode: ServiceMode = "carla") -> None:
@@ -279,30 +281,7 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
     ) -> DriveResponse:
         session = self._require_session(request.session_uuid, context)
         time_now_us = int(request.time_now_us)
-        # alpasim's renderer forwards a payload of its own here; parsing it as
-        # CARLA ground truth could "succeed" on foreign bytes.
-        renderer_data = (
-            None
-            if self._mode == "alpasim"
-            else unpack_renderer_data(request.renderer_data)
-        )
-        # The contract has no LiDAR RPC, so sweeps ride in renderer_data; recorded
-        # here, before drive, they reach the policy exactly as camera frames do.
-        if renderer_data is not None:
-            for sweep in renderer_data.lidar:
-                self._record_frame(session, LidarFrame.from_proto(sweep))
-        ctx = DriveContext(
-            session=session,
-            time_now_us=time_now_us,
-            time_query_us=int(request.time_query_us),
-            renderer_data=renderer_data,
-            map=self._map(renderer_data),
-        )
-
-        started = time.perf_counter()
-        result = self._driver.drive(ctx)
-        elapsed = time.perf_counter() - started
-
+        result, elapsed = self._decide(request, session)
         indicator = _turn_indicator(result.turn_indicator, self._driver.name)
         with session.lock:
             session.drive_count += 1
@@ -310,7 +289,6 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
             # A drive that finishes after a later one does not undo its command.
             if time_now_us >= session.turn_indicator_time_us:
                 session.turn_indicator = indicator
-                session.control_output = result.control_output
                 session.turn_indicator_time_us = time_now_us
 
         # Before the first egomotion observation there is no frame to express a
@@ -332,9 +310,7 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
         return DriveResponse(
             trajectory=trajectory,
             debug_info=DriveResponse.DebugInfo(
-                unstructured_debug_info=self._debug_payload(
-                    elapsed, _debug_scalars(result.debug_scalars, self._driver.name)
-                ),
+                unstructured_debug_info=self._debug_payload(result, elapsed),
                 sampled_trajectories=sampled,
             ),
             terminate_session=result.terminate_session,
@@ -342,25 +318,68 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
 
     # -- CarlaVehicleService ---------------------------------------------------
 
+    def drive_carla(
+        self, request: DriveRequest, context: grpc.ServicerContext
+    ) -> CarlaDriveResponse:
+        """Return the T4Scene outputs and vehicle command for this drive."""
+        if self._mode != "carla":
+            context.abort(grpc.StatusCode.UNIMPLEMENTED, "requires CARLA mode")
+        session = self._require_session(request.session_uuid, context)
+        result, elapsed = self._decide(request, session)
+        indicator = _turn_indicator(result.turn_indicator, self._driver.name)
+        with session.lock:
+            session.drive_count += 1
+        return CarlaDriveResponse(
+            planning_output=result.planning_output,
+            control_output=result.control_output,
+            turn_indicator=int(indicator),  # type: ignore[arg-type]
+            terminate_session=result.terminate_session,
+            debug_info=self._carla_debug_info(result, elapsed),
+        )
+
     def get_vehicle_command(
         self, request: VehicleCommandRequest, context: grpc.ServicerContext
     ) -> VehicleCommand:
         """The command the policy decided with the session's latest drive.
 
-        Before the first drive, the reply has an empty control output and
-        ``NO_COMMAND`` for the turn indicator.
+        Before the first legacy drive, the reply has ``NO_COMMAND``.
         """
         session = self._require_session(request.session_uuid, context)
         with session.lock:
             return VehicleCommand(
                 time_now_us=session.turn_indicator_time_us,
                 turn_indicator=int(session.turn_indicator),  # type: ignore[arg-type]
-                control_output=session.control_output,
             )
 
     # -- helpers ---------------------------------------------------------------
 
-    def _debug_payload(self, elapsed: float, scalars: Dict[str, float]) -> bytes:
+    def _decide(
+        self, request: DriveRequest, session: SessionState
+    ) -> tuple[DriveResult, float]:
+        """Record the request's observations and run the policy once."""
+        # An alpasim renderer forwards a payload of its own. Parsing it as
+        # CARLA ground truth could "succeed" on foreign bytes.
+        renderer_data = (
+            None
+            if self._mode == "alpasim"
+            else unpack_renderer_data(request.renderer_data)
+        )
+        # LiDAR sweeps in renderer_data reach the policy like camera frames.
+        if renderer_data is not None:
+            for sweep in renderer_data.lidar:
+                self._record_frame(session, LidarFrame.from_proto(sweep))
+        ctx = DriveContext(
+            session=session,
+            time_now_us=int(request.time_now_us),
+            time_query_us=int(request.time_query_us),
+            renderer_data=renderer_data,
+            map=self._map(renderer_data),
+        )
+        started = time.perf_counter()
+        result = self._driver.drive(ctx)
+        return result, time.perf_counter() - started
+
+    def _debug_payload(self, result: DriveResult, elapsed: float) -> bytes:
         """``unstructured_debug_info`` in the form this mode's runtime reads."""
         if self._mode == "alpasim":
             # Builtins only, so unpickling it needs nothing from this package.
@@ -368,15 +387,18 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
                 {
                     "policy_name": self._driver.name,
                     "inference_seconds": float(elapsed),
-                    "scalars": {str(k): float(v) for k, v in scalars.items()},
+                    "scalars": _debug_scalars(result.debug_scalars, self._driver.name),
                 }
             )
-        return pack_debug_info(
-            CarlaDriveDebugInfo(
-                policy_name=self._driver.name,
-                inference_seconds=elapsed,
-                scalars=scalars,
-            )
+        return pack_debug_info(self._carla_debug_info(result, elapsed))
+
+    def _carla_debug_info(
+        self, result: DriveResult, elapsed: float
+    ) -> CarlaDriveDebugInfo:
+        return CarlaDriveDebugInfo(
+            policy_name=self._driver.name,
+            inference_seconds=elapsed,
+            scalars=_debug_scalars(result.debug_scalars, self._driver.name),
         )
 
     def _record_frame(self, session: SessionState, frame: SensorFrame) -> None:

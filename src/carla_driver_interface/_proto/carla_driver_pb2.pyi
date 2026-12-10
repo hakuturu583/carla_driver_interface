@@ -172,20 +172,32 @@ class CarlaDriveDebugInfo(_message.Message):
     def __init__(self, policy_name: _Optional[str] = ..., inference_seconds: _Optional[float] = ..., scalars: _Optional[_Mapping[str, float]] = ...) -> None: ...
 
 class VehicleCommand(_message.Message):
-    __slots__ = ("time_now_us", "turn_indicator", "control_output")
+    __slots__ = ("time_now_us", "turn_indicator")
     TIME_NOW_US_FIELD_NUMBER: _ClassVar[int]
     TURN_INDICATOR_FIELD_NUMBER: _ClassVar[int]
-    CONTROL_OUTPUT_FIELD_NUMBER: _ClassVar[int]
     time_now_us: int
     turn_indicator: TurnIndicator
-    control_output: bytes
-    def __init__(self, time_now_us: _Optional[int] = ..., turn_indicator: _Optional[_Union[TurnIndicator, str]] = ..., control_output: _Optional[bytes] = ...) -> None: ...
+    def __init__(self, time_now_us: _Optional[int] = ..., turn_indicator: _Optional[_Union[TurnIndicator, str]] = ...) -> None: ...
 
 class VehicleCommandRequest(_message.Message):
     __slots__ = ("session_uuid",)
     SESSION_UUID_FIELD_NUMBER: _ClassVar[int]
     session_uuid: str
     def __init__(self, session_uuid: _Optional[str] = ...) -> None: ...
+
+class CarlaDriveResponse(_message.Message):
+    __slots__ = ("planning_output", "control_output", "turn_indicator", "terminate_session", "debug_info")
+    PLANNING_OUTPUT_FIELD_NUMBER: _ClassVar[int]
+    CONTROL_OUTPUT_FIELD_NUMBER: _ClassVar[int]
+    TURN_INDICATOR_FIELD_NUMBER: _ClassVar[int]
+    TERMINATE_SESSION_FIELD_NUMBER: _ClassVar[int]
+    DEBUG_INFO_FIELD_NUMBER: _ClassVar[int]
+    planning_output: bytes
+    control_output: bytes
+    turn_indicator: TurnIndicator
+    terminate_session: bool
+    debug_info: CarlaDriveDebugInfo
+    def __init__(self, planning_output: _Optional[bytes] = ..., control_output: _Optional[bytes] = ..., turn_indicator: _Optional[_Union[TurnIndicator, str]] = ..., terminate_session: bool = ..., debug_info: _Optional[_Union[CarlaDriveDebugInfo, _Mapping]] = ...) -> None: ...
 
 class CarlaDriveSessionInfo(_message.Message):
     __slots__ = ("base", "map_name", "scenario_name", "fixed_delta_us", "policy_timestep_us", "rear_axle_offset_m", "cameras")

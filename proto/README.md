@@ -18,10 +18,12 @@ Both are Apache-2.0; see `LICENSE.alpasim`.
 has always defined, carried over from 0.1.0 and extended in place. `CarlaRendererData`
 fields 9–12 (`lidar`, `map_id`, `traffic_lights`, field 9 reserved) and the `LidarSweep`,
 `TrafficLight` and `StopPoint` messages carry over [#12](https://github.com/hakuturu583/carla_driver_interface/pull/12)'s
-`driver_extension.proto` with the same field numbers. `CarlaVehicleService` (served beside `egodriver.EgodriverService`), with
-`VehicleCommand` and the `TurnIndicator` enum, carries turn indicators and optional
-serialized `t4scene.protobuf.ControlOutput` bytes. The transport forwards those bytes
-unchanged. The command belongs to the drive identified by `time_now_us`.
+`driver_extension.proto` with the same field numbers. `CarlaVehicleService` runs beside
+`egodriver.EgodriverService` and shares its sessions. `drive_carla` returns the complete
+decision for the requested step. Its `CarlaDriveResponse` carries serialized T4Scene
+`PlanningOutput` and `ControlOutput` when provided, plus the turn indicator, termination
+flag and debug information. `get_vehicle_command` serves the latest turn indicator after
+a legacy egodriver drive.
 
 ## Why vendor instead of depend
 

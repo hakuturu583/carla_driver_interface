@@ -66,17 +66,15 @@ A policy can also work the ego's turn indicators: `DriveResult(..., turn_indicat
 (`carla_driver_interface.driver.TurnIndicator`). The values are Autoware's
 `TurnIndicatorsCommand` ones (`DISABLE` = 1, `ENABLE_LEFT` = 2, `ENABLE_RIGHT` = 3), so a
 classifier over Autoware's recorded signal answers `TurnIndicator(class_index + 1)`. The
-egodriver contract carries only the plan, so the server also serves
-`carla_driver.v0.CarlaVehicleService` on the same port: after each drive a CARLA runtime
-fetches the policy's `VehicleCommand` with `get_vehicle_command`. autoware_carla_scenario
-lights the ego's indicators with it and holds them until a later step sets them again. The default,
-`NO_COMMAND`, changes nothing -- what a policy that never sets it, or predates it, sends.
-An upstream alpasim runtime has nowhere to show them.
+`NO_COMMAND` default leaves the lights as they are. A runtime using egodriver
+can fetch the turn indicators with `CarlaVehicleService.get_vehicle_command`.
 
-A policy can also set `DriveResult.control_output` to a serialized T4Scene
-`ControlOutput`. The caller reads it from the same `VehicleCommand` reply and
-can match `time_now_us` to its drive request. An empty payload means that drive
-did not supply a controller command.
+A policy using T4Scene can set `DriveResult.planning_output` and
+`DriveResult.control_output` to serialized `PlanningOutput` and `ControlOutput`
+messages. A CARLA runtime calls `CarlaVehicleService.drive_carla` on the existing
+policy port and session. It gets the outputs, turn indicator, termination flag,
+and debug information in the reply for that drive. An empty byte field means
+the policy supplied no output of that type. The runtime interprets the payloads.
 
 A camera's mount is `session.cameras[logical_id].rig_to_camera`: the pose of its
 **optical** frame in the rig (x right, y down, z along the optical axis), as alpasim's

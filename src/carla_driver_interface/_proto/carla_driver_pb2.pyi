@@ -172,12 +172,14 @@ class CarlaDriveDebugInfo(_message.Message):
     def __init__(self, policy_name: _Optional[str] = ..., inference_seconds: _Optional[float] = ..., scalars: _Optional[_Mapping[str, float]] = ...) -> None: ...
 
 class VehicleCommand(_message.Message):
-    __slots__ = ("time_now_us", "turn_indicator")
+    __slots__ = ("time_now_us", "turn_indicator", "control_output")
     TIME_NOW_US_FIELD_NUMBER: _ClassVar[int]
     TURN_INDICATOR_FIELD_NUMBER: _ClassVar[int]
+    CONTROL_OUTPUT_FIELD_NUMBER: _ClassVar[int]
     time_now_us: int
     turn_indicator: TurnIndicator
-    def __init__(self, time_now_us: _Optional[int] = ..., turn_indicator: _Optional[_Union[TurnIndicator, str]] = ...) -> None: ...
+    control_output: bytes
+    def __init__(self, time_now_us: _Optional[int] = ..., turn_indicator: _Optional[_Union[TurnIndicator, str]] = ..., control_output: _Optional[bytes] = ...) -> None: ...
 
 class VehicleCommandRequest(_message.Message):
     __slots__ = ("session_uuid",)

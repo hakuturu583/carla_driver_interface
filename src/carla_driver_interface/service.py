@@ -310,6 +310,7 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
             # A drive that finishes after a later one does not undo its command.
             if time_now_us >= session.turn_indicator_time_us:
                 session.turn_indicator = indicator
+                session.control_output = result.control_output
                 session.turn_indicator_time_us = time_now_us
 
         # Before the first egomotion observation there is no frame to express a
@@ -346,13 +347,15 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
     ) -> VehicleCommand:
         """The command the policy decided with the session's latest drive.
 
-        ``NO_COMMAND`` before the first drive.
+        Before the first drive, the reply has an empty control output and
+        ``NO_COMMAND`` for the turn indicator.
         """
         session = self._require_session(request.session_uuid, context)
         with session.lock:
             return VehicleCommand(
                 time_now_us=session.turn_indicator_time_us,
                 turn_indicator=int(session.turn_indicator),  # type: ignore[arg-type]
+                control_output=session.control_output,
             )
 
     # -- helpers ---------------------------------------------------------------

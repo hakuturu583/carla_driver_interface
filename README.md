@@ -73,6 +73,11 @@ lights the ego's indicators with it and holds them until a later step sets them 
 `NO_COMMAND`, changes nothing -- what a policy that never sets it, or predates it, sends.
 An upstream alpasim runtime has nowhere to show them.
 
+A policy can also set `DriveResult.control_output` to a serialized T4Scene
+`ControlOutput`. The caller reads it from the same `VehicleCommand` reply and
+can match `time_now_us` to its drive request. An empty payload means that drive
+did not supply a controller command.
+
 A camera's mount is `session.cameras[logical_id].rig_to_camera`: the pose of its
 **optical** frame in the rig (x right, y down, z along the optical axis), as alpasim's
 renderers declare it, whichever runtime drives the policy. `geometry.optical_to_body`

@@ -190,6 +190,9 @@ message VehicleCommand {
   // the session's first drive the command is NO_COMMAND (and this 0).
   fixed64 time_now_us = 1;
   TurnIndicator turn_indicator = 2;
+  // Serialized t4scene.protobuf.ControlOutput. Empty when this drive did not
+  // supply a control command. The runtime interprets the payload.
+  bytes control_output = 3;
 }
 
 message VehicleCommandRequest {

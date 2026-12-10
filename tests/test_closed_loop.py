@@ -136,6 +136,24 @@ def test_a_policy_that_sets_no_turn_indicator_commands_nothing(
     )
 
 
+class _Controls(BaseDriver):
+    name = "controls"
+
+    def drive(self, ctx: DriveContext) -> DriveResult:
+        payload = b"\x00\xff" if ctx.time_now_us == 100_000 else b""
+        return DriveResult(trajectory_in_rig=Trajectory.empty(), control_output=payload)
+
+
+def test_control_output_reaches_the_runtime_for_its_drive(transport: Transport) -> None:
+    result = run(transport, _Controls(), steps=3)
+    assert [command.control_output for command in result.commands] == [
+        b"",
+        b"\x00\xff",
+        b"",
+    ]
+    assert [command.time_now_us for command in result.commands] == [0, 100_000, 200_000]
+
+
 def test_the_vehicle_command_is_none_before_the_first_drive(
     transport: Transport,
 ) -> None:
@@ -152,6 +170,7 @@ def test_the_vehicle_command_is_none_before_the_first_drive(
                 VehicleCommandRequest(session_uuid="unknown"), timeout=10
             )
     assert command.time_now_us == 0
+    assert command.control_output == b""
     assert command.turn_indicator == carla_driver_pb2.TURN_INDICATOR_NO_COMMAND
     assert error.value.code() == grpc.StatusCode.NOT_FOUND
     assert error.value.details() == "Unknown session unknown"

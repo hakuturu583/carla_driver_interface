@@ -59,8 +59,13 @@ frame) that way and, with `map_dir` set to its copy of the runtime's `driver.map
 world's map as files (`ctx.map`) and every traffic light resolved into that map's own
 elements (`ctx.stop_lines()`, `carla_driver_interface.hdmap`). That holds for a Lanelet2
 map the runtime was given rather than converted (`driver.lanelet2_path`) too: its lights are
-found on the map, as the first traffic-light element on or ahead of each stop point. CARLA
-ground truth arrives in `ctx.renderer_data` (`None` when an alpasim runtime drives the policy).
+found on the map, as the first traffic-light element on or ahead of each stop point. From a
+Lanelet2 map, `ctx.map.drivable_extent(points, headings)` also says how far the road a
+vehicle drives on reaches to the left and to the right of each point, square to its heading.
+That road is every `road`, `highway` or `road_shoulder` lanelet (or one with
+`participant:vehicle=yes`), whichever way it runs, taken as one. A bicycle lane or a walkway is
+not part of it. A policy uses it to keep to the road. CARLA ground truth arrives in
+`ctx.renderer_data` (`None` when an alpasim runtime drives the policy).
 
 A policy can also work the ego's turn indicators: `DriveResult(..., turn_indicator=TurnIndicator.ENABLE_LEFT)`
 (`carla_driver_interface.driver.TurnIndicator`). The values are Autoware's

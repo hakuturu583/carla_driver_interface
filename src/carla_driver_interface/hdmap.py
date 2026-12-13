@@ -52,6 +52,14 @@ _LANE_ROLES = {"lanelet2": "lanelet"}
 _LIGHT_SEARCH_M = 50.0
 #: Lanelets join where one's end and the next's start are this close (m).
 _JOIN_M = 0.3
+#: The Lanelet2 subtypes a vehicle drives on, unless the lanelet's
+#: ``participant:vehicle`` says otherwise (Lanelet2's defaults, with Autoware's
+#: ``road_shoulder``). A ``participant:vehicle=yes`` makes any lanelet one.
+_VEHICLE_SUBTYPES = frozenset(
+    {"road", "highway", "road_shoulder", "bus_lane", "emergency_lane", "play_street"}
+)
+#: Lanelets that touch side by side meet within this (m) along a ray across them.
+_TOUCH_M = 0.05
 
 
 @dataclass(frozen=True)
@@ -133,6 +141,9 @@ class MapFiles:
             if format == "lanelet2" and written[format].get("provided")
             else None
         )
+        #: The Lanelet2 map's lanelets, read when :meth:`drivable_extent` first
+        #: asks (the given map's, else roadgen's conversion).
+        self._geometry: _GivenLanelet2 | None = self._given
 
     @classmethod
     def open(
@@ -177,6 +188,58 @@ class MapFiles:
                     )
                 )
         return stop_lines
+
+    def drivable_extent(
+        self,
+        points: np.ndarray,
+        headings: np.ndarray,
+        reach_m: float = 20.0,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """How far the road a vehicle may drive on reaches either side of each point.
+
+        The road is every lanelet a vehicle drives on, whichever way it runs (a
+        Lanelet2 ``road``, ``highway``, ``road_shoulder``, ``bus_lane``,
+        ``emergency_lane`` or ``play_street``, or any lanelet with
+        ``participant:vehicle=yes``; not a ``bicycle_lane`` or a ``walkway``),
+        taken together: lanes side by side are one stretch of road. Each point's
+        extent is measured square to its heading, to the edge of the stretch the
+        point is on.
+
+        Args:
+            points: ``(N, 2)`` or ``(N, 3)`` points in the ``local`` frame (the
+                map's ``local_x``/``local_y``); ``z`` is ignored.
+            headings: ``(N,)`` headings in radians, anticlockwise from ``+x``.
+            reach_m: The furthest an extent is measured; a wider road reads as
+                this.
+
+        Returns:
+            ``(left, right)``, each ``(N,)`` and in metres, not negative: how
+            far the road reaches to the left and to the right of each point. A
+            point on no such lanelet gets ``0`` both ways.
+
+        Raises:
+            ValueError: If the set has no Lanelet2 map.
+        """
+        geometry = self._lanelet2_geometry()
+        xy = np.asarray(points, dtype=np.float64).reshape(len(headings), -1)[:, :2]
+        heading = np.asarray(headings, dtype=np.float64).reshape(-1)
+        normal = np.stack([-np.sin(heading), np.cos(heading)], axis=1)
+        left = np.zeros(len(heading))
+        right = np.zeros(len(heading))
+        for i in range(len(heading)):
+            lo, hi = geometry.road_across(xy[i], normal[i], reach_m)
+            left[i], right[i] = hi, -lo
+        return left, right
+
+    def _lanelet2_geometry(self) -> _GivenLanelet2:
+        if self._geometry is None:
+            if self.format != "lanelet2":
+                raise ValueError(
+                    f"map {self.map_id!r} is open as {self.format!r}; the drivable "
+                    "extent reads its Lanelet2 map: open it with format='lanelet2'"
+                )
+            self._geometry = _GivenLanelet2(self.path)
+        return self._geometry
 
     def _ids(self, ir_id: str, role: str | None = None) -> tuple[str, ...]:
         """The format's ids for one IR element, optionally of one role only."""
@@ -248,6 +311,8 @@ class _GivenLanelet2:
         }
         #: Lanelet id -> (outline ``(N, 2)``, centre-line length, its light elements).
         self.lanelets: dict[str, tuple[np.ndarray, float, tuple[str, ...]]] = {}
+        #: The lanelets a vehicle drives on (:data:`_VEHICLE_SUBTYPES`).
+        self.drivable: set[str] = set()
         starts: dict[tuple[int, int], list[str]] = defaultdict(list)
         ends: dict[str, np.ndarray] = {}
         for rel in relations:
@@ -275,6 +340,8 @@ class _GivenLanelet2:
             if _signed_area(np.vstack([left, right[::-1]])) > 0:
                 left, right = left[::-1], right[::-1]
             lanelet = rel.get("id", "")
+            if _drivable(_tags(rel)):
+                self.drivable.add(lanelet)
             rules = tuple(
                 m.get("ref", "")
                 for m in rel.iter("member")
@@ -314,6 +381,58 @@ class _GivenLanelet2:
                 if other != lanelet
                 and np.linalg.norm(self._start(other) - end) < _JOIN_M
             ]
+
+    def road_across(
+        self, point: np.ndarray, normal: np.ndarray, reach_m: float
+    ) -> tuple[float, float]:
+        """The stretch of drivable road on the line ``point + t * normal``.
+
+        ``(lo, hi)``: the ``t`` where it starts and ends around ``t = 0``,
+        within ``[-reach_m, reach_m]``; ``(0, 0)`` when ``point`` is on none.
+        """
+        x, y = float(point[0]), float(point[1])
+        nx, ny = float(normal[0]), float(normal[1])
+        ends = np.array(
+            [[x - reach_m * nx, y - reach_m * ny], [x + reach_m * nx, y + reach_m * ny]]
+        )
+        lo_box, hi_box = ends.min(axis=0), ends.max(axis=0)
+        b = self._drivable_boxes()
+        near = np.flatnonzero(
+            (b[:, 0] <= hi_box[0])
+            & (lo_box[0] <= b[:, 2])
+            & (b[:, 1] <= hi_box[1])
+            & (lo_box[1] <= b[:, 3])
+        )
+        spans: list[tuple[float, float]] = []
+        for i in near:
+            outline = self.lanelets[self._drivable_ids[i]][0]
+            spans += _spans_across(outline, (x, y), (nx, ny), reach_m)
+        if not spans:
+            return 0.0, 0.0
+        # Lanelets side by side share a bound: their spans meet, and are one.
+        spans.sort()
+        merged = [list(spans[0])]
+        for lo, hi in spans[1:]:
+            if lo <= merged[-1][1] + _TOUCH_M:
+                merged[-1][1] = max(merged[-1][1], hi)
+            else:
+                merged.append([lo, hi])
+        for lo, hi in merged:
+            if lo - _TOUCH_M <= 0.0 <= hi + _TOUCH_M:
+                return max(lo, -reach_m), min(hi, reach_m)
+        return 0.0, 0.0
+
+    def _drivable_boxes(self) -> np.ndarray:
+        """The drivable lanelets' outlines' boxes, as :attr:`_boxes` holds all of them."""
+        if not hasattr(self, "_drivable_ids"):
+            self._drivable_ids = [i for i in self._ids if i in self.drivable]
+            self._drivable_box = np.array(
+                [
+                    [*self.lanelets[i][0].min(axis=0), *self.lanelets[i][0].max(axis=0)]
+                    for i in self._drivable_ids
+                ]
+            ).reshape(-1, 4)
+        return self._drivable_box
 
     def _start(self, lanelet: str) -> np.ndarray:
         outline = self.lanelets[lanelet][0]
@@ -393,6 +512,47 @@ class _GivenLanelet2:
             )
             for point, lanes in points
         ]
+
+
+def _drivable(tags: dict[str, str]) -> bool:
+    """Whether a lanelet with these tags is one a vehicle drives on."""
+    vehicle = tags.get("participant:vehicle")
+    if vehicle is not None:
+        return vehicle == "yes"
+    return tags.get("subtype", "road") in _VEHICLE_SUBTYPES
+
+
+def _spans_across(
+    outline: np.ndarray,
+    point: tuple[float, float],
+    normal: tuple[float, float],
+    reach_m: float,
+) -> list[tuple[float, float]]:
+    """Where the line ``point + t * normal`` is inside ``outline``: ``(t0, t1)`` spans.
+
+    Even-odd: the line's crossings of the closed outline, in order, pair up
+    into the stretches inside it. Only crossings within ``reach_m`` count; a
+    stretch running past ``reach_m`` ends there.
+    """
+    a = outline
+    b = np.roll(outline, -1, axis=0)
+    px, py = point
+    nx, ny = normal
+    # Which side of the line each vertex is on, half-open as the even-odd
+    # point test is: an edge crosses when its ends are on different sides, so
+    # a line through a vertex counts it once, however the vertex rounds.
+    side_a = nx * (a[:, 1] - py) - ny * (a[:, 0] - px)
+    side_b = nx * (b[:, 1] - py) - ny * (b[:, 0] - px)
+    hit = (side_a > 0.0) != (side_b > 0.0)
+    a, b, side_a, side_b = a[hit], b[hit], side_a[hit], side_b[hit]
+    q = a + (side_a / (side_a - side_b))[:, None] * (b - a)
+    crossings = np.sort((q[:, 0] - px) * nx + (q[:, 1] - py) * ny)
+    spans = []
+    for t0, t1 in zip(crossings[0::2], crossings[1::2]):
+        if t1 < -reach_m or t0 > reach_m:
+            continue
+        spans.append((float(max(t0, -reach_m)), float(min(t1, reach_m))))
+    return spans
 
 
 def _tags(element: ET.Element) -> dict[str, str]:

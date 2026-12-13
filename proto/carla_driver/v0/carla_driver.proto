@@ -112,6 +112,25 @@ message CarlaRendererData {
   // runtime is asked for scenes (`driver.t4_scene`). A policy reads it through
   // `T4SceneDriver`; every other field stays as it is.
   bytes t4_scene = 13;
+  // The speed the runtime sets for the ego, in m/s: what a scenario asks of
+  // the system under test (as Autoware is given a velocity limit), in place of
+  // `speed_limit_mps` -- on a test track the road posts none, and what CARLA
+  // reports there is its default. A driver keeps under it, and may aim for it.
+  // Unset when the runtime sets none; 0 asks the ego to stand still.
+  optional float velocity_limit_mps = 14;
+  // How far the runtime asks the ego to drive off the route it publishes, in
+  // metres, positive to the left of the direction of travel: the route shifted
+  // sideways, as Autoware takes a lateral offset (its side-shift request). The
+  // runtime ramps it; a driver follows the shifted route as it would the
+  // route, and the rest of what it keeps to -- other road users above all --
+  // still binds. 0 when there is none.
+  float lateral_offset_m = 15;
+  // The simulator schedules both clocks. Omitted on ordinary single-rate drives.
+  message Decisions {
+    bool plan = 1;
+    bool control = 2;
+  }
+  Decisions decisions = 16;
 }
 
 // One traffic light and its state at `CarlaRendererData.snapshot_timestamp_us`.
@@ -179,6 +198,8 @@ enum TurnIndicator {
   TURN_INDICATOR_DISABLE = 1;
   TURN_INDICATOR_ENABLE_LEFT = 2;
   TURN_INDICATOR_ENABLE_RIGHT = 3;
+  // T4Scene extends Autoware's indicator vocabulary with both blinkers.
+  TURN_INDICATOR_HAZARD = 4;
 }
 
 // What a policy commands of the vehicle besides its trajectory: the

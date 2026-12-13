@@ -59,20 +59,27 @@ frame) that way and, with `map_dir` set to its copy of the runtime's `driver.map
 world's map as files (`ctx.map`) and every traffic light resolved into that map's own
 elements (`ctx.stop_lines()`, `carla_driver_interface.hdmap`). That holds for a Lanelet2
 map the runtime was given rather than converted (`driver.lanelet2_path`) too: its lights are
-found on the map, as the first traffic-light element on or ahead of each stop point. CARLA
-ground truth arrives in `ctx.renderer_data` (`None` when an alpasim runtime drives the policy).
+found on the map, as the first traffic-light element on or ahead of each stop point. From a
+Lanelet2 map, `ctx.map.drivable_extent(points, headings)` also says how far the road a
+vehicle drives on reaches to the left and to the right of each point, square to its heading.
+That road is every `road`, `highway` or `road_shoulder` lanelet (or one with
+`participant:vehicle=yes`), whichever way it runs, taken as one. A bicycle lane or a walkway is
+not part of it. A policy uses it to keep to the road. CARLA ground truth arrives in
+`ctx.renderer_data` (`None` when an alpasim runtime drives the policy).
 
 A policy can also work the ego's turn indicators: `DriveResult(..., turn_indicator=TurnIndicator.ENABLE_LEFT)`
 (`carla_driver_interface.driver.TurnIndicator`). The values are Autoware's
 `TurnIndicatorsCommand` ones (`DISABLE` = 1, `ENABLE_LEFT` = 2, `ENABLE_RIGHT` = 3), so a
-classifier over Autoware's recorded signal answers `TurnIndicator(class_index + 1)`. The
+classifier over Autoware's recorded signal answers `TurnIndicator(class_index + 1)`. T4Scene also defines `HAZARD` = 4 for both blinkers. The
 `NO_COMMAND` default leaves the lights as they are. A runtime using egodriver
 can fetch the turn indicators with `CarlaVehicleService.get_vehicle_command`.
 
 A policy using T4Scene can set `DriveResult.planning_output` and
 `DriveResult.control_output` to serialized `PlanningOutput` and `ControlOutput`
 messages. A CARLA runtime calls `CarlaVehicleService.drive_carla` on the existing
-policy port and session. It gets the outputs, turn indicator, termination flag,
+policy port and session. When planning and control use separate clocks, the
+runtime sets `ctx.renderer_data.decisions.plan` and `.control` on each request.
+The policy runs only the requested decisions. The runtime gets the outputs, turn indicator, termination flag,
 and debug information in the reply for that drive. An empty byte field means
 the policy supplied no output of that type. The runtime interprets the payloads.
 

@@ -20,7 +20,8 @@ fields 9–12 (`lidar`, `map_id`, `traffic_lights`, field 9 reserved) and the `L
 `TrafficLight` and `StopPoint` messages carry over [#12](https://github.com/hakuturu583/carla_driver_interface/pull/12)'s
 `driver_extension.proto` with the same field numbers. `CarlaVehicleService` runs beside
 `egodriver.EgodriverService` and shares its sessions. `drive_carla` returns the complete
-decision for the requested step. Its `CarlaDriveResponse` carries serialized T4Scene
+decision for the requested step. With separate rates, `CarlaRendererData.decisions`
+indicates whether planning, control or both are due. Its `CarlaDriveResponse` carries serialized T4Scene
 `PlanningOutput` and `ControlOutput` when provided, plus the turn indicator, termination
 flag and debug information. `get_vehicle_command` serves the latest turn indicator after
 a legacy egodriver drive.

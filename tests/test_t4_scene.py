@@ -181,7 +181,7 @@ def test_an_earlier_t4drivers_extras_carry_the_indicator_and_scalars() -> None:
         (1, TurnIndicator.DISABLE),
         (2, TurnIndicator.ENABLE_LEFT),
         (3, TurnIndicator.ENABLE_RIGHT),
-        (4, TurnIndicator.NO_COMMAND),  # hazard: no such command
+        (4, TurnIndicator.HAZARD),
     ],
 )
 def test_a_planner_outputs_indicator_is_the_command(

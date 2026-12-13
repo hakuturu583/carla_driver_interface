@@ -217,6 +217,7 @@ class TurnIndicator(IntEnum):
     DISABLE = 1
     ENABLE_LEFT = 2
     ENABLE_RIGHT = 3
+    HAZARD = 4
 
 
 @dataclass

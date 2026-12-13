@@ -217,7 +217,7 @@ class _BadSignal(BaseDriver):
     def drive(self, ctx: DriveContext) -> DriveResult:
         plan = Trajectory.empty()
         plan.append(ctx.time_now_us + 100_000, Pose.from_xyz_yaw(0.5, 0.0, 0.0, 0.0))
-        return DriveResult(trajectory_in_rig=plan, turn_indicator=4)  # type: ignore[arg-type]
+        return DriveResult(trajectory_in_rig=plan, turn_indicator=99)  # type: ignore[arg-type]
 
 
 def test_a_bad_turn_indicator_costs_the_policy_nothing_but_the_command(

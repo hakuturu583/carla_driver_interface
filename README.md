@@ -83,6 +83,14 @@ The policy runs only the requested decisions. The runtime gets the outputs, turn
 and debug information in the reply for that drive. An empty byte field means
 the policy supplied no output of that type. The runtime interprets the payloads.
 
+CDI transports the serialized decisions without decoding them. For an in-process
+T4Scene policy, install the same [T4Scene SDK](https://github.com/tier4/T4Scene/pull/61)
+as the runtime. The SDK is optional for other policies.
+
+```console
+$ uv pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@d167ede8176fcc317da5272054971d72907d5d05'
+```
+
 A camera's mount is `session.cameras[logical_id].rig_to_camera`: the pose of its
 **optical** frame in the rig (x right, y down, z along the optical axis), as alpasim's
 renderers declare it, whichever runtime drives the policy. `geometry.optical_to_body`

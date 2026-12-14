@@ -83,12 +83,20 @@ The policy runs only the requested decisions. The runtime gets the outputs, turn
 and debug information in the reply for that drive. An empty byte field means
 the policy supplied no output of that type. The runtime interprets the payloads.
 
+A planner can express turn intent in the plan. A separate nonzero
+`DriveResult.turn_indicator` command takes priority, including DISABLE.
+With NO_COMMAND, ACS uses the indication in the new plan if provided,
+otherwise it keeps the current lights. Control-only ticks can issue a
+new command without repeating the plan.
+A control command uses the current Scene timestamp, or `time_now_us * 1000`
+in nanoseconds when no Scene is sent.
+
 CDI transports the serialized decisions without decoding them. For an in-process
 T4Scene policy, install the same [T4Scene SDK](https://github.com/tier4/T4Scene/pull/61)
 as the runtime. The SDK is optional for other policies.
 
 ```console
-$ uv pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@d167ede8176fcc317da5272054971d72907d5d05'
+$ uv pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@b0d45f240b097f886e7196ed4efb81b09a9a075f'
 ```
 
 A camera's mount is `session.cameras[logical_id].rig_to_camera`: the pose of its

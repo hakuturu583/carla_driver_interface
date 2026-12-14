@@ -236,9 +236,10 @@ class DriveResult:
     #: Alternative plans considered, in the rig frame.
     sampled_trajectories_in_rig: List[Trajectory] = field(default_factory=list)
     #: The turn indicators to show, held by the runtime until a later result
-    #: sets them; ``NO_COMMAND`` changes nothing.  A CARLA runtime fetches it
-    #: (``CarlaVehicleService.get_vehicle_command``); an upstream alpasim runtime
-    #: has no indicators to show.
+    #: sets them. On drive_carla, an explicit command overrides the plan
+    #: for this tick. NO_COMMAND lets the new plan decide. If both
+    #: are unspecified, keep the current lights. Legacy clients fetch this
+    #: field with get_vehicle_command.
     turn_indicator: TurnIndicator = TurnIndicator.NO_COMMAND
     #: Serialized T4Scene ControlOutput for ``CarlaVehicleService.drive_carla``.
     control_output: bytes = b""

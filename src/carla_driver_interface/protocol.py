@@ -17,8 +17,9 @@ data", not "the rollout is broken".
 
 from __future__ import annotations
 
+import importlib
 import logging
-from typing import Optional, Type, TypeVar
+from typing import TYPE_CHECKING, Any, Optional, Type, TypeVar
 
 import numpy as np
 from google.protobuf.message import DecodeError, Message
@@ -28,12 +29,13 @@ from numpy.typing import NDArray
 # directly (a runtime building requests field by field, say).
 from ._proto import (
     carla_driver_pb2,
-    carla_driver_pb2_grpc,
     common_pb2,
     egodriver_pb2,
-    egodriver_pb2_grpc,
     sensorsim_pb2,
 )
+
+if TYPE_CHECKING:
+    from ._proto import carla_driver_pb2_grpc, egodriver_pb2_grpc
 
 logger = logging.getLogger(__name__)
 
@@ -68,11 +70,6 @@ ImageFormat = sensorsim_pb2.ImageFormat
 OpenCVPinholeCameraParam = sensorsim_pb2.OpenCVPinholeCameraParam
 ShutterType = sensorsim_pb2.ShutterType
 
-EgodriverServiceServicer = egodriver_pb2_grpc.EgodriverServiceServicer
-EgodriverServiceStub = egodriver_pb2_grpc.EgodriverServiceStub
-add_EgodriverServiceServicer_to_server = (
-    egodriver_pb2_grpc.add_EgodriverServiceServicer_to_server
-)
 
 # -- CARLA extension messages --------------------------------------------------
 CarlaActorState = carla_driver_pb2.CarlaActorState
@@ -86,11 +83,66 @@ TrafficLightState = carla_driver_pb2.TrafficLightState
 VehicleCommand = carla_driver_pb2.VehicleCommand
 VehicleCommandRequest = carla_driver_pb2.VehicleCommandRequest
 
-CarlaVehicleServiceServicer = carla_driver_pb2_grpc.CarlaVehicleServiceServicer
-CarlaVehicleServiceStub = carla_driver_pb2_grpc.CarlaVehicleServiceStub
-add_CarlaVehicleServiceServicer_to_server = (
-    carla_driver_pb2_grpc.add_CarlaVehicleServiceServicer_to_server
-)
+
+# -- gRPC services ---------------------------------------------------------------
+# The generated ``*_pb2_grpc`` modules import grpc, which not every platform has
+# (Pyodide has no grpcio). Only a server, a client or an in-process channel needs
+# them, so they and the names taken from them resolve on first use
+# (:func:`__getattr__`): the messages, the codecs, ``driver`` and ``geometry``
+# import without grpc.
+if TYPE_CHECKING:
+    EgodriverServiceServicer = egodriver_pb2_grpc.EgodriverServiceServicer
+    EgodriverServiceStub = egodriver_pb2_grpc.EgodriverServiceStub
+    add_EgodriverServiceServicer_to_server = (
+        egodriver_pb2_grpc.add_EgodriverServiceServicer_to_server
+    )
+    CarlaVehicleServiceServicer = carla_driver_pb2_grpc.CarlaVehicleServiceServicer
+    CarlaVehicleServiceStub = carla_driver_pb2_grpc.CarlaVehicleServiceStub
+    add_CarlaVehicleServiceServicer_to_server = (
+        carla_driver_pb2_grpc.add_CarlaVehicleServiceServicer_to_server
+    )
+
+#: Lazily resolved names: name -> (generated gRPC module, attribute or ``None``
+#: for the module itself).
+_GRPC_NAMES: dict[str, tuple[str, Optional[str]]] = {
+    "egodriver_pb2_grpc": ("egodriver_pb2_grpc", None),
+    "carla_driver_pb2_grpc": ("carla_driver_pb2_grpc", None),
+    "EgodriverServiceServicer": ("egodriver_pb2_grpc", "EgodriverServiceServicer"),
+    "EgodriverServiceStub": ("egodriver_pb2_grpc", "EgodriverServiceStub"),
+    "add_EgodriverServiceServicer_to_server": (
+        "egodriver_pb2_grpc",
+        "add_EgodriverServiceServicer_to_server",
+    ),
+    "CarlaVehicleServiceServicer": (
+        "carla_driver_pb2_grpc",
+        "CarlaVehicleServiceServicer",
+    ),
+    "CarlaVehicleServiceStub": ("carla_driver_pb2_grpc", "CarlaVehicleServiceStub"),
+    "add_CarlaVehicleServiceServicer_to_server": (
+        "carla_driver_pb2_grpc",
+        "add_CarlaVehicleServiceServicer_to_server",
+    ),
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve the gRPC service names on first use (PEP 562)."""
+    entry = _GRPC_NAMES.get(name)
+    if entry is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attribute = entry
+    try:
+        module = importlib.import_module(f"{__package__}._proto.{module_name}")
+    except ImportError as exc:
+        raise ImportError(
+            f"carla_driver_interface.protocol.{name} needs grpcio, which is not "
+            "installed on this platform; only the gRPC server, client and "
+            "in-process channel use it"
+        ) from exc
+    value = module if attribute is None else getattr(module, attribute)
+    globals()[name] = value
+    return value
+
 
 #: NVlabs/alpasim revision the contract was vendored from (proto/README.md).
 ALPASIM_REV = "68709245a5dc0f2eda4f8cb2c3aa8cbdfa913043"

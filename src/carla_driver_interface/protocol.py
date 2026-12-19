@@ -74,6 +74,7 @@ ShutterType = sensorsim_pb2.ShutterType
 # -- CARLA extension messages --------------------------------------------------
 CarlaActorState = carla_driver_pb2.CarlaActorState
 CarlaDriveDebugInfo = carla_driver_pb2.CarlaDriveDebugInfo
+CarlaDriveResponse = carla_driver_pb2.CarlaDriveResponse
 CarlaRendererData = carla_driver_pb2.CarlaRendererData
 CarlaWeather = carla_driver_pb2.CarlaWeather
 LidarSweep = carla_driver_pb2.LidarSweep

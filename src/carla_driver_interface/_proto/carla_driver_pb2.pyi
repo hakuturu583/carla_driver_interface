@@ -30,6 +30,7 @@ class TurnIndicator(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TURN_INDICATOR_DISABLE: _ClassVar[TurnIndicator]
     TURN_INDICATOR_ENABLE_LEFT: _ClassVar[TurnIndicator]
     TURN_INDICATOR_ENABLE_RIGHT: _ClassVar[TurnIndicator]
+    TURN_INDICATOR_HAZARD: _ClassVar[TurnIndicator]
 
 class CompatLevel(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -49,6 +50,7 @@ TURN_INDICATOR_NO_COMMAND: TurnIndicator
 TURN_INDICATOR_DISABLE: TurnIndicator
 TURN_INDICATOR_ENABLE_LEFT: TurnIndicator
 TURN_INDICATOR_ENABLE_RIGHT: TurnIndicator
+TURN_INDICATOR_HAZARD: TurnIndicator
 COMPAT_LEVEL_UNSPECIFIED: CompatLevel
 COMPAT_LEVEL_EXACT: CompatLevel
 COMPAT_LEVEL_PARTIAL: CompatLevel
@@ -91,7 +93,14 @@ class CarlaActorState(_message.Message):
     def __init__(self, track_id: _Optional[str] = ..., type_id: _Optional[str] = ..., pose_local_to_aabb: _Optional[_Union[_common_pb2.Pose, _Mapping]] = ..., aabb: _Optional[_Union[_common_pb2.AABB, _Mapping]] = ..., dynamic_state: _Optional[_Union[_common_pb2.DynamicState, _Mapping]] = ...) -> None: ...
 
 class CarlaRendererData(_message.Message):
-    __slots__ = ("snapshot_timestamp_us", "frame_id", "map_name", "weather", "ego_traffic_light", "ego_traffic_light_distance_m", "speed_limit_mps", "actors", "lidar", "map_id", "traffic_lights", "t4_scene", "velocity_limit_mps", "lateral_offset_m")
+    __slots__ = ("snapshot_timestamp_us", "frame_id", "map_name", "weather", "ego_traffic_light", "ego_traffic_light_distance_m", "speed_limit_mps", "actors", "lidar", "map_id", "traffic_lights", "t4_scene", "velocity_limit_mps", "lateral_offset_m", "decisions")
+    class Decisions(_message.Message):
+        __slots__ = ("plan", "control")
+        PLAN_FIELD_NUMBER: _ClassVar[int]
+        CONTROL_FIELD_NUMBER: _ClassVar[int]
+        plan: bool
+        control: bool
+        def __init__(self, plan: bool = ..., control: bool = ...) -> None: ...
     SNAPSHOT_TIMESTAMP_US_FIELD_NUMBER: _ClassVar[int]
     FRAME_ID_FIELD_NUMBER: _ClassVar[int]
     MAP_NAME_FIELD_NUMBER: _ClassVar[int]
@@ -106,6 +115,7 @@ class CarlaRendererData(_message.Message):
     T4_SCENE_FIELD_NUMBER: _ClassVar[int]
     VELOCITY_LIMIT_MPS_FIELD_NUMBER: _ClassVar[int]
     LATERAL_OFFSET_M_FIELD_NUMBER: _ClassVar[int]
+    DECISIONS_FIELD_NUMBER: _ClassVar[int]
     snapshot_timestamp_us: int
     frame_id: int
     map_name: str
@@ -120,7 +130,8 @@ class CarlaRendererData(_message.Message):
     t4_scene: bytes
     velocity_limit_mps: float
     lateral_offset_m: float
-    def __init__(self, snapshot_timestamp_us: _Optional[int] = ..., frame_id: _Optional[int] = ..., map_name: _Optional[str] = ..., weather: _Optional[_Union[CarlaWeather, _Mapping]] = ..., ego_traffic_light: _Optional[_Union[TrafficLightState, str]] = ..., ego_traffic_light_distance_m: _Optional[float] = ..., speed_limit_mps: _Optional[float] = ..., actors: _Optional[_Iterable[_Union[CarlaActorState, _Mapping]]] = ..., lidar: _Optional[_Iterable[_Union[LidarSweep, _Mapping]]] = ..., map_id: _Optional[str] = ..., traffic_lights: _Optional[_Iterable[_Union[TrafficLight, _Mapping]]] = ..., t4_scene: _Optional[bytes] = ..., velocity_limit_mps: _Optional[float] = ..., lateral_offset_m: _Optional[float] = ...) -> None: ...
+    decisions: CarlaRendererData.Decisions
+    def __init__(self, snapshot_timestamp_us: _Optional[int] = ..., frame_id: _Optional[int] = ..., map_name: _Optional[str] = ..., weather: _Optional[_Union[CarlaWeather, _Mapping]] = ..., ego_traffic_light: _Optional[_Union[TrafficLightState, str]] = ..., ego_traffic_light_distance_m: _Optional[float] = ..., speed_limit_mps: _Optional[float] = ..., actors: _Optional[_Iterable[_Union[CarlaActorState, _Mapping]]] = ..., lidar: _Optional[_Iterable[_Union[LidarSweep, _Mapping]]] = ..., map_id: _Optional[str] = ..., traffic_lights: _Optional[_Iterable[_Union[TrafficLight, _Mapping]]] = ..., t4_scene: _Optional[bytes] = ..., velocity_limit_mps: _Optional[float] = ..., lateral_offset_m: _Optional[float] = ..., decisions: _Optional[_Union[CarlaRendererData.Decisions, _Mapping]] = ...) -> None: ...
 
 class TrafficLight(_message.Message):
     __slots__ = ("opendrive_id", "state", "stop_points")
@@ -188,6 +199,20 @@ class VehicleCommandRequest(_message.Message):
     SESSION_UUID_FIELD_NUMBER: _ClassVar[int]
     session_uuid: str
     def __init__(self, session_uuid: _Optional[str] = ...) -> None: ...
+
+class CarlaDriveResponse(_message.Message):
+    __slots__ = ("planning_output", "control_output", "turn_indicator", "terminate_session", "debug_info")
+    PLANNING_OUTPUT_FIELD_NUMBER: _ClassVar[int]
+    CONTROL_OUTPUT_FIELD_NUMBER: _ClassVar[int]
+    TURN_INDICATOR_FIELD_NUMBER: _ClassVar[int]
+    TERMINATE_SESSION_FIELD_NUMBER: _ClassVar[int]
+    DEBUG_INFO_FIELD_NUMBER: _ClassVar[int]
+    planning_output: bytes
+    control_output: bytes
+    turn_indicator: TurnIndicator
+    terminate_session: bool
+    debug_info: CarlaDriveDebugInfo
+    def __init__(self, planning_output: _Optional[bytes] = ..., control_output: _Optional[bytes] = ..., turn_indicator: _Optional[_Union[TurnIndicator, str]] = ..., terminate_session: bool = ..., debug_info: _Optional[_Union[CarlaDriveDebugInfo, _Mapping]] = ...) -> None: ...
 
 class CarlaDriveSessionInfo(_message.Message):
     __slots__ = ("base", "map_name", "scenario_name", "fixed_delta_us", "policy_timestep_us", "rear_axle_offset_m", "cameras")

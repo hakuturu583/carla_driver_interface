@@ -17,7 +17,9 @@ from carla_driver_interface.driver import (
 from carla_driver_interface.geometry import Pose, Trajectory
 from carla_driver_interface.policies import ConstantSpeedPolicy, RouteFollowerPolicy
 from carla_driver_interface.protocol import (
+    CarlaRendererData,
     CarlaVehicleServiceStub,
+    DriveRequest,
     DriveSessionRequest,
     EgodriverServiceStub,
     Empty,
@@ -136,6 +138,56 @@ def test_a_policy_that_sets_no_turn_indicator_commands_nothing(
     )
 
 
+class _ScenePolicy(BaseDriver):
+    name = "scene_policy"
+
+    def drive(self, ctx: DriveContext) -> DriveResult:
+        assert ctx.renderer_data is not None
+        return DriveResult(
+            planning_output=ctx.renderer_data.t4_scene,
+            control_output=b"\x00\xff",
+            turn_indicator=TurnIndicator.ENABLE_LEFT,
+            terminate_session=True,
+            debug_scalars={"step_us": float(ctx.time_now_us)},
+        )
+
+
+def test_carla_drive_returns_the_decision_in_one_reply(transport: Transport) -> None:
+    with transport.serve(_ScenePolicy()) as channel:
+        EgodriverServiceStub(channel).start_session(
+            DriveSessionRequest(session_uuid="s"), timeout=10
+        )
+        vehicle = CarlaVehicleServiceStub(channel)
+        result = vehicle.drive_carla(
+            DriveRequest(
+                session_uuid="s",
+                time_now_us=100_000,
+                renderer_data=CarlaRendererData(
+                    t4_scene=b"\xff\x00"
+                ).SerializeToString(),
+            ),
+            timeout=10,
+        )
+        legacy = vehicle.get_vehicle_command(
+            VehicleCommandRequest(session_uuid="s"), timeout=10
+        )
+
+    assert result.planning_output == b"\xff\x00"
+    assert result.control_output == b"\x00\xff"
+    assert result.turn_indicator == carla_driver_pb2.TURN_INDICATOR_ENABLE_LEFT
+    assert result.terminate_session
+    assert result.debug_info.policy_name == "scene_policy"
+    assert result.debug_info.scalars == {"step_us": 100_000.0}
+    assert legacy.turn_indicator == carla_driver_pb2.TURN_INDICATOR_NO_COMMAND
+
+
+def test_carla_drive_is_unavailable_in_alpasim_mode(transport: Transport) -> None:
+    with transport.serve(_ScenePolicy(), mode="alpasim") as channel:
+        with pytest.raises(grpc.RpcError) as error:
+            CarlaVehicleServiceStub(channel).drive_carla(DriveRequest(), timeout=10)
+    assert error.value.code() == grpc.StatusCode.UNIMPLEMENTED
+
+
 def test_the_vehicle_command_is_none_before_the_first_drive(
     transport: Transport,
 ) -> None:
@@ -165,7 +217,7 @@ class _BadSignal(BaseDriver):
     def drive(self, ctx: DriveContext) -> DriveResult:
         plan = Trajectory.empty()
         plan.append(ctx.time_now_us + 100_000, Pose.from_xyz_yaw(0.5, 0.0, 0.0, 0.0))
-        return DriveResult(trajectory_in_rig=plan, turn_indicator=4)  # type: ignore[arg-type]
+        return DriveResult(trajectory_in_rig=plan, turn_indicator=99)  # type: ignore[arg-type]
 
 
 def test_a_bad_turn_indicator_costs_the_policy_nothing_but_the_command(

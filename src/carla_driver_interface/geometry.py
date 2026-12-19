@@ -9,7 +9,11 @@ provides the Python-side counterparts and the conversions between them.
 The rotation maths is scipy's (:class:`scipy.spatial.transform.Rotation` and
 :class:`~scipy.spatial.transform.Slerp`); this module only adds what the wire needs on
 top -- a pose type pairing a translation with a rotation, timestamped sequences of them,
-and the protobuf conversions.
+and the protobuf conversions.  The two operations a driver makes thousands of times a
+tick -- constructing a pose and composing two (:meth:`Pose.__matmul__`, so
+:meth:`Trajectory.transform`) -- are done on the quaternion's four floats instead: a
+:class:`~scipy.spatial.transform.Rotation` costs tens of microseconds to build, more
+than the arithmetic, and a pose makes its :attr:`Pose.rotation` only when asked.
 
 Conventions, matching alpasim:
 
@@ -32,8 +36,9 @@ way to scipy's :class:`~scipy.spatial.transform.Rotation`.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -63,19 +68,68 @@ BODY_TO_OPTICAL: NDArray[np.float64] = np.array(
 )
 
 
-def _rotation(quat_xyzw: ArrayLike) -> Rotation:
-    """*quat_xyzw* as a rotation; a zero quaternion is the identity.
+_Quat = Tuple[float, float, float, float]
+
+_IDENTITY: _Quat = (0.0, 0.0, 0.0, 1.0)
+
+
+def _unit_quat(quat_xyzw: ArrayLike) -> _Quat:
+    """*quat_xyzw* normalised, as ``(x, y, z, w)`` floats; a zero quaternion is the
+    identity.
 
     scipy refuses a zero-norm quaternion, but a default-constructed protobuf
     message (all fields zero) is one, and must round-trip to the identity rather
-    than fail.
+    than fail.  A non-finite one is refused, as scipy refuses it.
     """
     quat = np.asarray(quat_xyzw, dtype=np.float64).reshape(-1)
     if quat.size != 4:
         raise ValueError(f"expected 4 quaternion components, got {quat.size}")
-    if float(np.linalg.norm(quat)) < _QUAT_NORM_EPSILON:
-        return Rotation.identity()
-    return Rotation.from_quat(quat)
+    x, y, z, w = quat.tolist()
+    norm = math.sqrt(x * x + y * y + z * z + w * w)
+    if not math.isfinite(norm):
+        raise ValueError(f"expected a finite quaternion, got {quat}")
+    if norm < _QUAT_NORM_EPSILON:
+        return _IDENTITY
+    return (x / norm, y / norm, z / norm, w / norm)
+
+
+def _rotate(q: _Quat, v: Tuple[float, float, float]) -> Tuple[float, float, float]:
+    """The vector *v* rotated by the unit quaternion *q*."""
+    qx, qy, qz, qw = q
+    vx, vy, vz = v
+    # t = 2 (q_v x v); v' = v + w t + q_v x t
+    tx = 2.0 * (qy * vz - qz * vy)
+    ty = 2.0 * (qz * vx - qx * vz)
+    tz = 2.0 * (qx * vy - qy * vx)
+    return (
+        vx + qw * tx + (qy * tz - qz * ty),
+        vy + qw * ty + (qz * tx - qx * tz),
+        vz + qw * tz + (qx * ty - qy * tx),
+    )
+
+
+def _compose(a: _Quat, b: _Quat) -> _Quat:
+    """The quaternion of rotating by *b*, then by *a* (scipy's ``a * b``)."""
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    )
+
+
+def _matrix(q: _Quat) -> NDArray[np.float64]:
+    """The ``(3, 3)`` rotation matrix of the unit quaternion *q*."""
+    x, y, z, w = q
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+    )
 
 
 @dataclass(frozen=True, eq=False)
@@ -90,16 +144,33 @@ class Pose:
 
     position: NDArray[np.float64]
     quat_xyzw: NDArray[np.float64]
-    rotation: Rotation = field(init=False, repr=False)
+    # Set by __post_init__: the quaternion as floats, and the Rotation once made.
+    _quat: _Quat = field(init=False, repr=False)
+    _rotation: Optional[Rotation] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         position = np.asarray(self.position, dtype=np.float64).reshape(-1)
         if position.size != 3:
             raise ValueError(f"expected 3 components, got {position.size}")
-        rotation = _rotation(self.quat_xyzw)
+        quat = _unit_quat(self.quat_xyzw)
         object.__setattr__(self, "position", position)
-        object.__setattr__(self, "rotation", rotation)
-        object.__setattr__(self, "quat_xyzw", rotation.as_quat())
+        object.__setattr__(self, "quat_xyzw", np.array(quat))
+        object.__setattr__(self, "_quat", quat)
+        object.__setattr__(self, "_rotation", None)
+
+    @classmethod
+    def _of(cls, position: Tuple[float, float, float], quat: _Quat) -> "Pose":
+        return cls(np.array(position), np.array(quat))
+
+    @property
+    def rotation(self) -> Rotation:
+        """The rotation, as scipy's :class:`~scipy.spatial.transform.Rotation`
+        (made the first time it is asked for)."""
+        rotation: Optional[Rotation] = self.__dict__["_rotation"]
+        if rotation is None:
+            rotation = Rotation.from_quat(self.quat_xyzw)
+            object.__setattr__(self, "_rotation", rotation)
+        return rotation
 
     # ------------------------------------------------------------------
     # Constructors
@@ -145,7 +216,7 @@ class Pose:
     @property
     def rotation_matrix(self) -> NDArray[np.float64]:
         """Return the ``(3, 3)`` rotation matrix for this pose."""
-        return self.rotation.as_matrix()
+        return _matrix(self._quat)
 
     @property
     def yaw(self) -> float:
@@ -165,22 +236,23 @@ class Pose:
 
     def __matmul__(self, other: "Pose") -> "Pose":
         """Compose two transforms: ``self`` applied after *other*."""
-        return Pose.from_rotation(
-            self.rotation.apply(other.position) + self.position,
-            self.rotation * other.rotation,
-        )
+        px, py, pz = self.position.tolist()
+        rx, ry, rz = _rotate(self._quat, tuple(other.position.tolist()))
+        return Pose._of((rx + px, ry + py, rz + pz), _compose(self._quat, other._quat))
 
     def inverse(self) -> "Pose":
         """Return the inverse transform."""
-        inverse = self.rotation.inv()
-        return Pose.from_rotation(-inverse.apply(self.position), inverse)
+        x, y, z, w = self._quat
+        inverse = (-x, -y, -z, w)
+        rx, ry, rz = _rotate(inverse, tuple(self.position.tolist()))
+        return Pose._of((-rx, -ry, -rz), inverse)
 
     def transform_points(self, points: ArrayLike) -> NDArray[np.float64]:
         """Apply this transform to an ``(N, 3)`` array of points."""
         array = np.asarray(points, dtype=np.float64).reshape(-1, 3)
         if array.size == 0:
             return array
-        return self.rotation.apply(array) + self.position
+        return array @ _matrix(self._quat).T + self.position
 
     # ------------------------------------------------------------------
     # Serialisation
@@ -188,7 +260,7 @@ class Pose:
 
     def to_proto(self) -> common_pb2.Pose:
         """Return the protobuf representation of this pose."""
-        x, y, z, w = self.quat_xyzw
+        x, y, z, w = self._quat
         return common_pb2.Pose(
             vec=common_pb2.Vec3(
                 x=self.position[0], y=self.position[1], z=self.position[2]

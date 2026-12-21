@@ -185,3 +185,55 @@ def test_waypoints_to_proto() -> None:
     assert len(messages) == 1
     assert messages[0].x == pytest.approx(1.0)
     assert messages[0].z == pytest.approx(3.0)
+
+
+# -- the quaternion fast paths agree with scipy's Rotation -----------------------
+
+
+def _random_poses(count: int, seed: int) -> list[Pose]:
+    rng = np.random.default_rng(seed)
+    return [
+        Pose(rng.normal(scale=50.0, size=3), rng.normal(size=4)) for _ in range(count)
+    ]
+
+
+def test_compose_and_inverse_match_scipy() -> None:
+    poses = _random_poses(64, seed=1)
+    for a, b in zip(poses, poses[1:]):
+        composed = a @ b
+        np.testing.assert_allclose(
+            composed.position,
+            a.rotation.apply(b.position) + a.position,
+            rtol=1e-12,
+            atol=1e-9,
+        )
+        assert (composed.rotation * (a.rotation * b.rotation).inv()).magnitude() < 1e-12
+        inverse = a.inverse()
+        np.testing.assert_allclose(
+            inverse.position, -a.rotation.inv().apply(a.position), rtol=1e-12, atol=1e-9
+        )
+        assert (inverse.rotation * a.rotation).magnitude() < 1e-12
+
+
+def test_matrix_and_points_match_scipy() -> None:
+    points = np.random.default_rng(2).normal(size=(10, 3))
+    for pose in _random_poses(32, seed=3):
+        np.testing.assert_allclose(
+            pose.rotation_matrix, pose.rotation.as_matrix(), atol=1e-12
+        )
+        np.testing.assert_allclose(
+            pose.transform_points(points),
+            pose.rotation.apply(points) + pose.position,
+            atol=1e-9,
+        )
+
+
+def test_quaternion_is_stored_normalised() -> None:
+    pose = Pose(np.zeros(3), np.array([0.0, 0.0, 2.0, 2.0]))
+    np.testing.assert_allclose(pose.quat_xyzw, [0.0, 0.0, 2**-0.5, 2**-0.5])
+    np.testing.assert_allclose(pose.quat_xyzw, pose.rotation.as_quat())
+
+
+def test_non_finite_quaternion_is_refused() -> None:
+    with pytest.raises(ValueError, match="finite"):
+        Pose(np.zeros(3), np.array([0.0, 0.0, np.nan, 1.0]))

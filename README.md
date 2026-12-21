@@ -96,7 +96,7 @@ T4Scene policy, install the same [T4Scene SDK](https://github.com/tier4/T4Scene/
 as the runtime. The SDK is optional for other policies.
 
 ```console
-$ uv pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@d6d3683ebd1a20df833265c9f2bad312a02458c2'
+$ uv pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@v1.1.0'
 ```
 
 A camera's mount is `session.cameras[logical_id].rig_to_camera`: the pose of its

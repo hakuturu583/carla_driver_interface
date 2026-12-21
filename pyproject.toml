@@ -1,6 +1,6 @@
 [project]
 name = "carla-driver-interface"
-version = "2.8.0"
+version = "2.10.1"
 description = "Both ends of alpasim's egodriver gRPC contract: serve a driving policy, or drive one without CARLA"
 readme = "README.md"
 license = "Apache-2.0"
@@ -15,7 +15,9 @@ requires-python = ">=3.10,<3.15"
 # framework: the wire format (grpcio, and protobuf from the 4.25 the generated
 # modules were built with), arrays, rotations, and image decoding.
 dependencies = [
-    "grpcio>=1.60",
+    # Pyodide has no grpcio; only the gRPC server, client and channel need it
+    # (`protocol` resolves the service names lazily).
+    "grpcio>=1.60; sys_platform != 'emscripten'",
     # 4.25 gencode, which every runtime from 4.25 through 7.x loads; the 4.x
     # runtime cannot load on Python 3.14.
     "protobuf>=4.25.0,<8",
@@ -29,7 +31,7 @@ dependencies = [
 carla-driver-interface = "carla_driver_interface.cli:main"
 
 [build-system]
-requires = ["uv_build>=0.9.7,<0.10.0"]
+requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [dependency-groups]

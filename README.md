@@ -83,6 +83,10 @@ The policy runs only the requested decisions. The runtime gets the outputs, turn
 and debug information in the reply for that drive. An empty byte field means
 the policy supplied no output of that type. The runtime interprets the payloads.
 
+Use `drive` for `trajectory_in_rig` and `drive_carla` for T4Scene outputs.
+If a policy returns data only for the other RPC, the call fails with
+`FAILED_PRECONDITION`. Both RPCs accept an empty result during warm-up.
+
 A planner can express turn intent in the plan. A separate nonzero
 `DriveResult.turn_indicator` command takes priority, including DISABLE.
 With NO_COMMAND, ACS uses the indication in the new plan if provided,

@@ -282,6 +282,13 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
         session = self._require_session(request.session_uuid, context)
         time_now_us = int(request.time_now_us)
         result, elapsed = self._decide(request, session)
+        if not result.trajectory_in_rig and (
+            result.planning_output or result.control_output
+        ):
+            context.abort(
+                grpc.StatusCode.FAILED_PRECONDITION,
+                "Policy returned T4Scene outputs only. Use drive_carla or return trajectory_in_rig.",
+            )
         indicator = _turn_indicator(result.turn_indicator, self._driver.name)
         with session.lock:
             session.drive_count += 1
@@ -326,6 +333,13 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
             context.abort(grpc.StatusCode.UNIMPLEMENTED, "requires CARLA mode")
         session = self._require_session(request.session_uuid, context)
         result, elapsed = self._decide(request, session)
+        if result.trajectory_in_rig and not (
+            result.planning_output or result.control_output
+        ):
+            context.abort(
+                grpc.StatusCode.FAILED_PRECONDITION,
+                "Policy returned trajectory_in_rig only. Use drive or return T4Scene outputs.",
+            )
         indicator = _turn_indicator(result.turn_indicator, self._driver.name)
         with session.lock:
             session.drive_count += 1

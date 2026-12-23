@@ -181,6 +181,53 @@ def test_carla_drive_returns_the_decision_in_one_reply(transport: Transport) -> 
     assert legacy.turn_indicator == carla_driver_pb2.TURN_INDICATOR_NO_COMMAND
 
 
+def test_empty_warmup_result_is_valid_on_both_endpoints(transport: Transport) -> None:
+    class WarmingUp(BaseDriver):
+        name = "warming_up"
+
+        def drive(self, ctx: DriveContext) -> DriveResult:
+            return DriveResult()
+
+    with transport.serve(WarmingUp()) as channel:
+        driver = EgodriverServiceStub(channel)
+        driver.start_session(DriveSessionRequest(session_uuid="s"), timeout=10)
+        request = DriveRequest(session_uuid="s")
+        driver.drive(request, timeout=10)
+        reply = CarlaVehicleServiceStub(channel).drive_carla(request, timeout=10)
+        assert not reply.planning_output and not reply.control_output
+
+
+def test_carla_drive_rejects_a_legacy_only_plan(transport: Transport) -> None:
+    with transport.serve(ConstantSpeedPolicy()) as channel:
+        EgodriverServiceStub(channel).start_session(
+            DriveSessionRequest(session_uuid="s"), timeout=10
+        )
+        with pytest.raises(grpc.RpcError) as error:
+            CarlaVehicleServiceStub(channel).drive_carla(
+                DriveRequest(session_uuid="s", time_now_us=100_000), timeout=10
+            )
+    assert error.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    assert "trajectory_in_rig" in error.value.details()
+
+
+def test_legacy_drive_rejects_a_scene_only_result(transport: Transport) -> None:
+    with transport.serve(_ScenePolicy()) as channel:
+        driver = EgodriverServiceStub(channel)
+        driver.start_session(DriveSessionRequest(session_uuid="s"), timeout=10)
+        with pytest.raises(grpc.RpcError) as error:
+            driver.drive(
+                DriveRequest(
+                    session_uuid="s",
+                    renderer_data=CarlaRendererData(
+                        t4_scene=b"scene"
+                    ).SerializeToString(),
+                ),
+                timeout=10,
+            )
+    assert error.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    assert "drive_carla" in error.value.details()
+
+
 def test_carla_drive_is_unavailable_in_alpasim_mode(transport: Transport) -> None:
     with transport.serve(_ScenePolicy(), mode="alpasim") as channel:
         with pytest.raises(grpc.RpcError) as error:

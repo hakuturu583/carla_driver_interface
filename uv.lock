@@ -73,7 +73,7 @@ wheels = [
 
 [[package]]
 name = "carla-driver-interface"
-version = "2.10.1"
+version = "2.11.0"
 source = { editable = "." }
 dependencies = [
     { name = "grpcio", marker = "sys_platform != 'emscripten'" },

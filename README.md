@@ -73,6 +73,7 @@ A policy can also work the ego's turn indicators: `DriveResult(..., turn_indicat
 classifier over Autoware's recorded signal answers `TurnIndicator(class_index + 1)`. T4Scene also defines `HAZARD` = 4 for both blinkers. The
 `NO_COMMAND` default leaves the lights as they are. A runtime using egodriver
 can fetch the turn indicators with `CarlaVehicleService.get_vehicle_command`.
+That legacy RPC reports `NO_COMMAND` for hazards. Use `drive_carla` to receive `HAZARD`.
 
 A policy using T4Scene can set `DriveResult.planning_output` and
 `DriveResult.control_output` to serialized `PlanningOutput` and `ControlOutput`
@@ -84,6 +85,8 @@ and debug information in the reply for that drive. An empty byte field means
 the policy supplied no output of that type. The runtime interprets the payloads.
 
 Use `drive` for `trajectory_in_rig` and `drive_carla` for T4Scene outputs.
+The built-in `T4SceneDriver` accepts T4Scene observations and produces a
+legacy trajectory. Use it with `drive`.
 If a policy returns data only for the other RPC, the call fails with
 `FAILED_PRECONDITION`. Both RPCs accept an empty result during warm-up.
 
@@ -100,7 +103,7 @@ T4Scene policy, install the same [T4Scene SDK](https://github.com/tier4/T4Scene/
 as the runtime. The SDK is optional for other policies.
 
 ```console
-$ uv pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@v1.1.0'
+$ uv pip install 't4scene[maps]>=1.1.0,<2'
 ```
 
 A camera's mount is `session.cameras[logical_id].rig_to_camera`: the pose of its

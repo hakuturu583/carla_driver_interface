@@ -181,6 +181,30 @@ def test_carla_drive_returns_the_decision_in_one_reply(transport: Transport) -> 
     assert legacy.turn_indicator == carla_driver_pb2.TURN_INDICATOR_NO_COMMAND
 
 
+def test_hazard_is_sent_only_by_drive_carla(transport: Transport) -> None:
+    class Hazards(BaseDriver):
+        name = "hazards"
+
+        def drive(self, ctx: DriveContext) -> DriveResult:
+            return DriveResult(turn_indicator=TurnIndicator.HAZARD)
+
+    with transport.serve(Hazards()) as channel:
+        driver = EgodriverServiceStub(channel)
+        driver.start_session(DriveSessionRequest(session_uuid="s"), timeout=10)
+        vehicle = CarlaVehicleServiceStub(channel)
+        request = DriveRequest(session_uuid="s", time_now_us=10)
+        driver.drive(request, timeout=10)
+        legacy = vehicle.get_vehicle_command(
+            VehicleCommandRequest(session_uuid="s"), timeout=10
+        )
+        assert legacy.time_now_us == 10
+        assert legacy.turn_indicator == carla_driver_pb2.TURN_INDICATOR_NO_COMMAND
+        assert (
+            vehicle.drive_carla(request, timeout=10).turn_indicator
+            == carla_driver_pb2.TURN_INDICATOR_HAZARD
+        )
+
+
 def test_empty_warmup_result_is_valid_on_both_endpoints(transport: Transport) -> None:
     class WarmingUp(BaseDriver):
         name = "warming_up"

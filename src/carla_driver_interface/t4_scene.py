@@ -4,7 +4,8 @@ tier4/e2e-devkit wraps a trained model as a *T4 driver*
 (``t4_e2e_devkit.driver.T4Driver``; ``AbstractT4Driver`` before it): a
 ``T4Scene`` goes in, an
 ego-frame plan comes out, and the model is fed exactly the window it was
-trained on.  :class:`T4SceneDriver` puts one behind the egodriver contract.
+trained on.  :class:`T4SceneDriver` puts one behind the legacy egodriver
+``drive`` RPC. It produces ``trajectory_in_rig``, not a ``drive_carla`` payload.
 The runtime sends the rollout so far as a scene with every drive
 (``CarlaRendererData.t4_scene``, ``driver.t4_scene``), and the map it
 references once, as the map set's ``t4`` format; this class decodes both, hands
@@ -52,7 +53,7 @@ def scene_proto() -> Any:
     except ImportError as error:
         raise ImportError(
             "T4SceneDriver decodes scenes with the t4scene package (tier4/T4Scene): "
-            "pip install 't4scene[maps] @ git+https://github.com/tier4/T4Scene.git@v1.1.0'"
+            "pip install 't4scene[maps]>=1.1.0,<2'"
         ) from error
     return protobuf
 

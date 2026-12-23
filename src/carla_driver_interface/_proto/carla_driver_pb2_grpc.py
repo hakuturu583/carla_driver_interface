@@ -13,10 +13,9 @@ from . import carla_driver_pb2 as carla__driver_dot_v0_dot_carla__driver__pb2
 
 
 class CarlaVehicleServiceStub(object):
-    """Served beside `egodriver.EgodriverService`, on the same port. A runtime
-    that never calls it loses nothing but the command; a policy server that
-    does not serve it (carla-driver-interface < 2.1) answers UNIMPLEMENTED,
-    which a runtime reads as "no command".
+    """Served beside egodriver.EgodriverService on the same port. Servers before
+    2.1 return UNIMPLEMENTED for both methods. Versions 2.1 through 2.10.1
+    return UNIMPLEMENTED for drive_carla only.
     """
 
     def __init__(self, channel):
@@ -38,14 +37,13 @@ class CarlaVehicleServiceStub(object):
 
 
 class CarlaVehicleServiceServicer(object):
-    """Served beside `egodriver.EgodriverService`, on the same port. A runtime
-    that never calls it loses nothing but the command; a policy server that
-    does not serve it (carla-driver-interface < 2.1) answers UNIMPLEMENTED,
-    which a runtime reads as "no command".
+    """Served beside egodriver.EgodriverService on the same port. Servers before
+    2.1 return UNIMPLEMENTED for both methods. Versions 2.1 through 2.10.1
+    return UNIMPLEMENTED for drive_carla only.
     """
 
     def get_vehicle_command(self, request, context):
-        """The command the policy decided with its latest drive in the session.
+        """The latest legacy drive in the session. HAZARD maps to NO_COMMAND.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -79,10 +77,9 @@ def add_CarlaVehicleServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class CarlaVehicleService(object):
-    """Served beside `egodriver.EgodriverService`, on the same port. A runtime
-    that never calls it loses nothing but the command; a policy server that
-    does not serve it (carla-driver-interface < 2.1) answers UNIMPLEMENTED,
-    which a runtime reads as "no command".
+    """Served beside egodriver.EgodriverService on the same port. Servers before
+    2.1 return UNIMPLEMENTED for both methods. Versions 2.1 through 2.10.1
+    return UNIMPLEMENTED for drive_carla only.
     """
 
     @staticmethod

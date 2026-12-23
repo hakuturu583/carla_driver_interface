@@ -360,9 +360,13 @@ class EgodriverServicer(EgodriverServiceServicer, CarlaVehicleServiceServicer):
         """
         session = self._require_session(request.session_uuid, context)
         with session.lock:
+            # Legacy clients only implement indicator values 0..3.
+            indicator = session.turn_indicator
+            if indicator == TurnIndicator.HAZARD:
+                indicator = TurnIndicator.NO_COMMAND
             return VehicleCommand(
                 time_now_us=session.turn_indicator_time_us,
-                turn_indicator=int(session.turn_indicator),  # type: ignore[arg-type]
+                turn_indicator=int(indicator),  # type: ignore[arg-type]
             )
 
     # -- helpers ---------------------------------------------------------------

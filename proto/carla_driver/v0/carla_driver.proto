@@ -3,18 +3,17 @@
 // CARLA-specific extensions to the alpasim egodriver contract.
 //
 // Nothing here changes the alpasim wire format.  The upstream service
-// `egodriver.EgodriverService` is used verbatim (see `alpasim_grpc`); the
-// messages below are only ever carried inside the two `bytes` extension points
-// upstream already provides:
+// `egodriver.EgodriverService` is used verbatim (see `alpasim_grpc`), with
+// CARLA payloads in its two `bytes` extension points:
 //
 //   * `egodriver.DriveRequest.renderer_data`
 //         -> serialized `carla_driver.v0.CarlaRendererData`
 //   * `egodriver.DriveResponse.DebugInfo.unstructured_debug_info`
 //         -> serialized `carla_driver.v0.CarlaDriveDebugInfo`
 //
-// `CarlaVehicleService` is the one addition beside them: a separate service, on
-// the policy's port, through which a CARLA runtime fetches what the policy
-// commands of the vehicle besides its trajectory (`VehicleCommand`).
+// `CarlaVehicleService` runs on the same port and sessions. It can return a
+// complete T4Scene decision in one call, or supply turn indicators alongside
+// the upstream drive response.
 //
 // A driver that ignores those bytes stays fully compatible; a driver that wants
 // CARLA ground truth can parse them.  Upstream messages are imported and
@@ -126,6 +125,12 @@ message CarlaRendererData {
   // route, and the rest of what it keeps to -- other road users above all --
   // still binds. 0 when there is none.
   float lateral_offset_m = 15;
+  // The simulator schedules both clocks. Omitted on ordinary single-rate drives.
+  message Decisions {
+    bool plan = 1;
+    bool control = 2;
+  }
+  Decisions decisions = 16;
 }
 
 // One traffic light and its state at `CarlaRendererData.snapshot_timestamp_us`.
@@ -193,6 +198,8 @@ enum TurnIndicator {
   TURN_INDICATOR_DISABLE = 1;
   TURN_INDICATOR_ENABLE_LEFT = 2;
   TURN_INDICATOR_ENABLE_RIGHT = 3;
+  // T4Scene extends Autoware's indicator vocabulary with both blinkers.
+  TURN_INDICATOR_HAZARD = 4;
 }
 
 // What a policy commands of the vehicle besides its trajectory: the
@@ -209,13 +216,26 @@ message VehicleCommandRequest {
   string session_uuid = 1;
 }
 
-// Served beside `egodriver.EgodriverService`, on the same port. A runtime
-// that never calls it loses nothing but the command; a policy server that
-// does not serve it (carla-driver-interface < 2.1) answers UNIMPLEMENTED,
-// which a runtime reads as "no command".
+// The complete decision for one CARLA drive. An empty output field means the
+// policy supplied no output of that type. The runtime interprets the payloads.
+message CarlaDriveResponse {
+  // Serialized t4scene.protobuf.PlanningOutput.
+  bytes planning_output = 1;
+  // Serialized t4scene.protobuf.ControlOutput.
+  bytes control_output = 2;
+  TurnIndicator turn_indicator = 3;
+  bool terminate_session = 4;
+  CarlaDriveDebugInfo debug_info = 5;
+}
+
+// Served beside egodriver.EgodriverService on the same port. Servers before
+// 2.1 return UNIMPLEMENTED for both methods. Versions 2.1 through 2.10.1
+// return UNIMPLEMENTED for drive_carla only.
 service CarlaVehicleService {
-  // The command the policy decided with its latest drive in the session.
+  // The latest legacy drive in the session. HAZARD maps to NO_COMMAND.
   rpc get_vehicle_command(VehicleCommandRequest) returns (VehicleCommand);
+  // Run the policy once on an existing egodriver session.
+  rpc drive_carla(egodriver.DriveRequest) returns (CarlaDriveResponse);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -70,13 +70,41 @@ not part of it. A policy uses it to keep to the road. CARLA ground truth arrives
 A policy can also work the ego's turn indicators: `DriveResult(..., turn_indicator=TurnIndicator.ENABLE_LEFT)`
 (`carla_driver_interface.driver.TurnIndicator`). The values are Autoware's
 `TurnIndicatorsCommand` ones (`DISABLE` = 1, `ENABLE_LEFT` = 2, `ENABLE_RIGHT` = 3), so a
-classifier over Autoware's recorded signal answers `TurnIndicator(class_index + 1)`. The
-egodriver contract carries only the plan, so the server also serves
-`carla_driver.v0.CarlaVehicleService` on the same port: after each drive a CARLA runtime
-fetches the policy's `VehicleCommand` with `get_vehicle_command`. autoware_carla_scenario
-lights the ego's indicators with it and holds them until a later step sets them again. The default,
-`NO_COMMAND`, changes nothing -- what a policy that never sets it, or predates it, sends.
-An upstream alpasim runtime has nowhere to show them.
+classifier over Autoware's recorded signal answers `TurnIndicator(class_index + 1)`. T4Scene also defines `HAZARD` = 4 for both blinkers. The
+`NO_COMMAND` default leaves the lights as they are. A runtime using egodriver
+can fetch the turn indicators with `CarlaVehicleService.get_vehicle_command`.
+That legacy RPC reports `NO_COMMAND` for hazards. Use `drive_carla` to receive `HAZARD`.
+
+A policy using T4Scene can set `DriveResult.planning_output` and
+`DriveResult.control_output` to serialized `PlanningOutput` and `ControlOutput`
+messages. A CARLA runtime calls `CarlaVehicleService.drive_carla` on the existing
+policy port and session. When planning and control use separate clocks, the
+runtime sets `ctx.renderer_data.decisions.plan` and `.control` on each request.
+The policy runs only the requested decisions. The runtime gets the outputs, turn indicator, termination flag,
+and debug information in the reply for that drive. An empty byte field means
+the policy supplied no output of that type. The runtime interprets the payloads.
+
+Use `drive` for `trajectory_in_rig` and `drive_carla` for T4Scene outputs.
+The built-in `T4SceneDriver` accepts T4Scene observations and produces a
+legacy trajectory. Use it with `drive`.
+If a policy returns data only for the other RPC, the call fails with
+`FAILED_PRECONDITION`. Both RPCs accept an empty result during warm-up.
+
+A planner can express turn intent in the plan. A separate nonzero
+`DriveResult.turn_indicator` command takes priority, including DISABLE.
+With NO_COMMAND, ACS uses the indication in the new plan if provided,
+otherwise it keeps the current lights. Control-only ticks can issue a
+new command without repeating the plan.
+A control command uses the current Scene timestamp, or `time_now_us * 1000`
+in nanoseconds when no Scene is sent.
+
+CDI transports the serialized decisions without decoding them. For an in-process
+T4Scene policy, install the same [T4Scene SDK](https://github.com/tier4/T4Scene/pull/61)
+as the runtime. The SDK is optional for other policies.
+
+```console
+$ uv pip install 't4scene[maps]>=1.1.0,<2'
+```
 
 A camera's mount is `session.cameras[logical_id].rig_to_camera`: the pose of its
 **optical** frame in the rig (x right, y down, z along the optical axis), as alpasim's

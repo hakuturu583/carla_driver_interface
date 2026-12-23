@@ -36,6 +36,7 @@ def test_driver_geometry_and_messages_import_without_grpc() -> None:
         from carla_driver_interface import driver, geometry, hdmap, polyline, protocol
         assert driver.BaseDriver and geometry.Pose and hdmap.MapFiles
         assert protocol.DriveRequest and protocol.pack_renderer_data
+        assert protocol.CarlaDriveResponse(control_output=b"cmd").control_output == b"cmd"
         assert "grpc" not in sys.modules
         """
     )

@@ -17,7 +17,9 @@ from carla_driver_interface.driver import (
 from carla_driver_interface.geometry import Pose, Trajectory
 from carla_driver_interface.policies import ConstantSpeedPolicy, RouteFollowerPolicy
 from carla_driver_interface.protocol import (
+    CarlaRendererData,
     CarlaVehicleServiceStub,
+    DriveRequest,
     DriveSessionRequest,
     EgodriverServiceStub,
     Empty,
@@ -136,6 +138,127 @@ def test_a_policy_that_sets_no_turn_indicator_commands_nothing(
     )
 
 
+class _ScenePolicy(BaseDriver):
+    name = "scene_policy"
+
+    def drive(self, ctx: DriveContext) -> DriveResult:
+        assert ctx.renderer_data is not None
+        return DriveResult(
+            planning_output=ctx.renderer_data.t4_scene,
+            control_output=b"\x00\xff",
+            turn_indicator=TurnIndicator.ENABLE_LEFT,
+            terminate_session=True,
+            debug_scalars={"step_us": float(ctx.time_now_us)},
+        )
+
+
+def test_carla_drive_returns_the_decision_in_one_reply(transport: Transport) -> None:
+    with transport.serve(_ScenePolicy()) as channel:
+        EgodriverServiceStub(channel).start_session(
+            DriveSessionRequest(session_uuid="s"), timeout=10
+        )
+        vehicle = CarlaVehicleServiceStub(channel)
+        result = vehicle.drive_carla(
+            DriveRequest(
+                session_uuid="s",
+                time_now_us=100_000,
+                renderer_data=CarlaRendererData(
+                    t4_scene=b"\xff\x00"
+                ).SerializeToString(),
+            ),
+            timeout=10,
+        )
+        legacy = vehicle.get_vehicle_command(
+            VehicleCommandRequest(session_uuid="s"), timeout=10
+        )
+
+    assert result.planning_output == b"\xff\x00"
+    assert result.control_output == b"\x00\xff"
+    assert result.turn_indicator == carla_driver_pb2.TURN_INDICATOR_ENABLE_LEFT
+    assert result.terminate_session
+    assert result.debug_info.policy_name == "scene_policy"
+    assert result.debug_info.scalars == {"step_us": 100_000.0}
+    assert legacy.turn_indicator == carla_driver_pb2.TURN_INDICATOR_NO_COMMAND
+
+
+def test_hazard_is_sent_only_by_drive_carla(transport: Transport) -> None:
+    class Hazards(BaseDriver):
+        name = "hazards"
+
+        def drive(self, ctx: DriveContext) -> DriveResult:
+            return DriveResult(turn_indicator=TurnIndicator.HAZARD)
+
+    with transport.serve(Hazards()) as channel:
+        driver = EgodriverServiceStub(channel)
+        driver.start_session(DriveSessionRequest(session_uuid="s"), timeout=10)
+        vehicle = CarlaVehicleServiceStub(channel)
+        request = DriveRequest(session_uuid="s", time_now_us=10)
+        driver.drive(request, timeout=10)
+        legacy = vehicle.get_vehicle_command(
+            VehicleCommandRequest(session_uuid="s"), timeout=10
+        )
+        assert legacy.time_now_us == 10
+        assert legacy.turn_indicator == carla_driver_pb2.TURN_INDICATOR_NO_COMMAND
+        assert (
+            vehicle.drive_carla(request, timeout=10).turn_indicator
+            == carla_driver_pb2.TURN_INDICATOR_HAZARD
+        )
+
+
+def test_empty_warmup_result_is_valid_on_both_endpoints(transport: Transport) -> None:
+    class WarmingUp(BaseDriver):
+        name = "warming_up"
+
+        def drive(self, ctx: DriveContext) -> DriveResult:
+            return DriveResult()
+
+    with transport.serve(WarmingUp()) as channel:
+        driver = EgodriverServiceStub(channel)
+        driver.start_session(DriveSessionRequest(session_uuid="s"), timeout=10)
+        request = DriveRequest(session_uuid="s")
+        driver.drive(request, timeout=10)
+        reply = CarlaVehicleServiceStub(channel).drive_carla(request, timeout=10)
+        assert not reply.planning_output and not reply.control_output
+
+
+def test_carla_drive_rejects_a_legacy_only_plan(transport: Transport) -> None:
+    with transport.serve(ConstantSpeedPolicy()) as channel:
+        EgodriverServiceStub(channel).start_session(
+            DriveSessionRequest(session_uuid="s"), timeout=10
+        )
+        with pytest.raises(grpc.RpcError) as error:
+            CarlaVehicleServiceStub(channel).drive_carla(
+                DriveRequest(session_uuid="s", time_now_us=100_000), timeout=10
+            )
+    assert error.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    assert "trajectory_in_rig" in error.value.details()
+
+
+def test_legacy_drive_rejects_a_scene_only_result(transport: Transport) -> None:
+    with transport.serve(_ScenePolicy()) as channel:
+        driver = EgodriverServiceStub(channel)
+        driver.start_session(DriveSessionRequest(session_uuid="s"), timeout=10)
+        with pytest.raises(grpc.RpcError) as error:
+            driver.drive(
+                DriveRequest(
+                    session_uuid="s",
+                    renderer_data=CarlaRendererData(
+                        t4_scene=b"scene"
+                    ).SerializeToString(),
+                ),
+                timeout=10,
+            )
+    assert error.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    assert "drive_carla" in error.value.details()
+
+
+def test_carla_drive_is_unavailable_in_alpasim_mode(transport: Transport) -> None:
+    with transport.serve(_ScenePolicy(), mode="alpasim") as channel:
+        with pytest.raises(grpc.RpcError) as error:
+            CarlaVehicleServiceStub(channel).drive_carla(DriveRequest(), timeout=10)
+    assert error.value.code() == grpc.StatusCode.UNIMPLEMENTED
+
+
 def test_the_vehicle_command_is_none_before_the_first_drive(
     transport: Transport,
 ) -> None:
@@ -165,7 +288,7 @@ class _BadSignal(BaseDriver):
     def drive(self, ctx: DriveContext) -> DriveResult:
         plan = Trajectory.empty()
         plan.append(ctx.time_now_us + 100_000, Pose.from_xyz_yaw(0.5, 0.0, 0.0, 0.0))
-        return DriveResult(trajectory_in_rig=plan, turn_indicator=4)  # type: ignore[arg-type]
+        return DriveResult(trajectory_in_rig=plan, turn_indicator=99)  # type: ignore[arg-type]
 
 
 def test_a_bad_turn_indicator_costs_the_policy_nothing_but_the_command(

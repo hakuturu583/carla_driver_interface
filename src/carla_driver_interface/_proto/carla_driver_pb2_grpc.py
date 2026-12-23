@@ -8,14 +8,14 @@
 """Client and server classes corresponding to protobuf-defined services."""
 import grpc
 
+from . import egodriver_pb2 as alpasim__grpc_dot_v0_dot_egodriver__pb2
 from . import carla_driver_pb2 as carla__driver_dot_v0_dot_carla__driver__pb2
 
 
 class CarlaVehicleServiceStub(object):
-    """Served beside `egodriver.EgodriverService`, on the same port. A runtime
-    that never calls it loses nothing but the command; a policy server that
-    does not serve it (carla-driver-interface < 2.1) answers UNIMPLEMENTED,
-    which a runtime reads as "no command".
+    """Served beside egodriver.EgodriverService on the same port. Servers before
+    2.1 return UNIMPLEMENTED for both methods. Versions 2.1 through 2.10.1
+    return UNIMPLEMENTED for drive_carla only.
     """
 
     def __init__(self, channel):
@@ -29,17 +29,28 @@ class CarlaVehicleServiceStub(object):
                 request_serializer=carla__driver_dot_v0_dot_carla__driver__pb2.VehicleCommandRequest.SerializeToString,
                 response_deserializer=carla__driver_dot_v0_dot_carla__driver__pb2.VehicleCommand.FromString,
                 )
+        self.drive_carla = channel.unary_unary(
+                '/carla_driver.v0.CarlaVehicleService/drive_carla',
+                request_serializer=alpasim__grpc_dot_v0_dot_egodriver__pb2.DriveRequest.SerializeToString,
+                response_deserializer=carla__driver_dot_v0_dot_carla__driver__pb2.CarlaDriveResponse.FromString,
+                )
 
 
 class CarlaVehicleServiceServicer(object):
-    """Served beside `egodriver.EgodriverService`, on the same port. A runtime
-    that never calls it loses nothing but the command; a policy server that
-    does not serve it (carla-driver-interface < 2.1) answers UNIMPLEMENTED,
-    which a runtime reads as "no command".
+    """Served beside egodriver.EgodriverService on the same port. Servers before
+    2.1 return UNIMPLEMENTED for both methods. Versions 2.1 through 2.10.1
+    return UNIMPLEMENTED for drive_carla only.
     """
 
     def get_vehicle_command(self, request, context):
-        """The command the policy decided with its latest drive in the session.
+        """The latest legacy drive in the session. HAZARD maps to NO_COMMAND.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def drive_carla(self, request, context):
+        """Run the policy once on an existing egodriver session.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -53,6 +64,11 @@ def add_CarlaVehicleServiceServicer_to_server(servicer, server):
                     request_deserializer=carla__driver_dot_v0_dot_carla__driver__pb2.VehicleCommandRequest.FromString,
                     response_serializer=carla__driver_dot_v0_dot_carla__driver__pb2.VehicleCommand.SerializeToString,
             ),
+            'drive_carla': grpc.unary_unary_rpc_method_handler(
+                    servicer.drive_carla,
+                    request_deserializer=alpasim__grpc_dot_v0_dot_egodriver__pb2.DriveRequest.FromString,
+                    response_serializer=carla__driver_dot_v0_dot_carla__driver__pb2.CarlaDriveResponse.SerializeToString,
+            ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
             'carla_driver.v0.CarlaVehicleService', rpc_method_handlers)
@@ -61,10 +77,9 @@ def add_CarlaVehicleServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class CarlaVehicleService(object):
-    """Served beside `egodriver.EgodriverService`, on the same port. A runtime
-    that never calls it loses nothing but the command; a policy server that
-    does not serve it (carla-driver-interface < 2.1) answers UNIMPLEMENTED,
-    which a runtime reads as "no command".
+    """Served beside egodriver.EgodriverService on the same port. Servers before
+    2.1 return UNIMPLEMENTED for both methods. Versions 2.1 through 2.10.1
+    return UNIMPLEMENTED for drive_carla only.
     """
 
     @staticmethod
@@ -81,5 +96,22 @@ class CarlaVehicleService(object):
         return grpc.experimental.unary_unary(request, target, '/carla_driver.v0.CarlaVehicleService/get_vehicle_command',
             carla__driver_dot_v0_dot_carla__driver__pb2.VehicleCommandRequest.SerializeToString,
             carla__driver_dot_v0_dot_carla__driver__pb2.VehicleCommand.FromString,
+            options, channel_credentials,
+            insecure, call_credentials, compression, wait_for_ready, timeout, metadata)
+
+    @staticmethod
+    def drive_carla(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(request, target, '/carla_driver.v0.CarlaVehicleService/drive_carla',
+            alpasim__grpc_dot_v0_dot_egodriver__pb2.DriveRequest.SerializeToString,
+            carla__driver_dot_v0_dot_carla__driver__pb2.CarlaDriveResponse.FromString,
             options, channel_credentials,
             insecure, call_credentials, compression, wait_for_ready, timeout, metadata)

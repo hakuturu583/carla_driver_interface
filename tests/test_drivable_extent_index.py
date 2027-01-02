@@ -324,3 +324,38 @@ def test_the_grid_gives_a_wide_query_every_box_and_places_any_box() -> None:
     empty = hdmap._LaneletGrid(np.array([[math.nan, 0.0, 1.0, 1.0]]), 32.0)
     query, box = empty.near(*np.array([[0.0], [0.0], [1.0], [1.0]]))
     assert (query.tolist(), box.tolist()) == ([0], [0])
+
+
+class _Int64NotIntp:
+    """numpy, but with ``uint64`` for ``int64``.
+
+    Under Pyodide (wasm32) ``intp`` is ``int32``, and an ``int64`` array given
+    as counts or indices (``np.repeat``, ``np.bincount``, ...) is refused: it
+    does not cast safely. Natively ``int64`` is ``intp`` and passes. ``uint64``
+    does not cast safely to a 64-bit ``intp`` either, so with it standing in,
+    whatever the code keeps as ``int64`` fails here where it would fail there.
+    """
+
+    int64 = np.uint64
+
+    def __getattr__(self, name: str):
+        return getattr(np, name)
+
+
+def test_counts_and_indices_are_intp_as_under_pyodide(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    map_files = MapFiles(_write_town(tmp_path / "set", 6))
+    points, headings = _probe_points(map_files, np.random.default_rng(6), 150)
+    want = map_files.drivable_extent(points, headings, 20.0)
+    monkeypatch.setattr(hdmap, "np", _Int64NotIntp())
+    again = MapFiles(tmp_path / "set")
+    _assert_same_bits(again.drivable_extent(points, headings, 20.0), want)
+    geometry = again._lanelet2_geometry()
+    assert geometry._edge_start.dtype == np.intp
+    grid = geometry._grid
+    assert grid is not None
+    box = geometry._drivable_box
+    query, lanelet = grid.near(box[:, 0], box[:, 1], box[:, 2], box[:, 3])
+    assert query.dtype == np.intp and lanelet.dtype == np.intp
+    assert len(query) >= len(box)

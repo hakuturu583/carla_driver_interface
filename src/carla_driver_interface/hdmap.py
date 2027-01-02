@@ -546,7 +546,7 @@ class _GivenLanelet2:
         #: to ``(_edge_bx, _edge_by)``; lanelet ``k``'s are
         #: ``_edge_start[k]:_edge_start[k + 1]``.
         outlines = [self.lanelets[i][0] for i in self._drivable_ids]
-        self._edge_start = np.cumsum([0] + [len(o) for o in outlines])
+        self._edge_start = np.cumsum([0] + [len(o) for o in outlines], dtype=np.intp)
         a = np.concatenate(outlines) if outlines else np.zeros((0, 2))
         b = (
             np.concatenate([np.roll(o, -1, axis=0) for o in outlines])
@@ -828,9 +828,14 @@ class _LaneletGrid:
         return np.floor((np.stack([x, y], axis=1) - self._origin) / self._side)
 
     def _expand(self, lo: np.ndarray, hi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Every ``(cell id, row)`` with ``lo[row] <= cell <= hi[row]``, rows in order."""
+        """Every ``(cell id, row)`` with ``lo[row] <= cell <= hi[row]``, rows in order.
+
+        ``lo`` and ``hi`` are ``int64`` (a cell id may pass ``2**31``); the counts
+        and rows are ``intp``, which ``np.repeat`` and indexing take (``int32``
+        under Pyodide, where ``int64`` counts are refused).
+        """
         wide = hi - lo + 1
-        many = wide[:, 0] * wide[:, 1]
+        many = (wide[:, 0] * wide[:, 1]).astype(np.intp)
         rows = np.repeat(np.arange(len(lo)), many)
         within = np.arange(len(rows)) - np.repeat(np.cumsum(many) - many, many)
         cx = lo[rows, 0] + within // wide[rows, 1]
@@ -877,8 +882,13 @@ class _LaneletGrid:
         )
         owners.append(np.repeat(query, len(self._always)))
         boxes.append(np.tile(self._always, len(query)))
-        key = np.unique(np.concatenate(owners) * self._boxes + np.concatenate(boxes))
-        return key // self._boxes, key % self._boxes
+        # int64: queries times boxes may pass what an int32 intp holds.
+        key = np.unique(
+            np.concatenate(owners).astype(np.int64) * self._boxes
+            + np.concatenate(boxes)
+        )
+        # Back to intp: the caller counts and indexes with them.
+        return (key // self._boxes).astype(np.intp), (key % self._boxes).astype(np.intp)
 
 
 def _tags(element: ET.Element) -> dict[str, str]:
